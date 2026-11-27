@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "driveeasy",
+      "credentials": [
+        {
+          "accessKey": "driveeasy",
+          "secretKey": "driveeasy-secret"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
