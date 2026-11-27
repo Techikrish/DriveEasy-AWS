@@ -9,7 +9,7 @@ help:
 	@echo "DriveEasy local development"
 	@echo ""
 	@echo "  make install   Create .venv and install dependencies"
-	@echo "  make up        Start Postgres + MinIO and create buckets"
+	@echo "  make up        Start Postgres + object storage and create buckets"
 	@echo "  make migrate   Run database migrations"
 	@echo "  make seed      Create demo users, locations and cars"
 	@echo "  make api       Run the FastAPI server on :8000"

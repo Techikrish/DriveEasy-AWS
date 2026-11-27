@@ -12,7 +12,7 @@ logger = logging.getLogger("driveeasy.storage")
 
 
 class StorageService:
-    """Small S3 wrapper used by both local MinIO and real AWS S3."""
+    """Small S3 wrapper used by both local S3-compatible storage and AWS S3."""
 
     def __init__(self) -> None:
         addressing_style = "path" if settings.s3_use_path_style else "auto"
