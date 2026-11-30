@@ -1,0 +1,83 @@
+site_name: DriveEasy
+site_description: A production-style car rental platform that teaches AWS end to end.
+site_author: DriveEasy
+copyright: MIT licensed. Built for learning.
+
+theme:
+  name: material
+  language: en
+  favicon: assets/favicon.svg
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.code.annotate
+    - search.suggest
+    - search.highlight
+    - toc.follow
+  palette:
+    - scheme: default
+      primary: deep orange
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: deep orange
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+nav:
+  - Home: index.md
+  - Curriculum:
+      - "01 · Why DriveEasy": chapters/01-why-driveeasy.md
+      - "02 · Architecture": chapters/02-architecture.md
+      - "03 · Local development": chapters/03-local-development.md
+      - "04 · The booking guarantee": chapters/04-booking-guarantee.md
+      - "05 · Networking": chapters/05-networking.md
+      - "06 · Compute and the ALB": chapters/06-compute.md
+      - "07 · RDS and secrets": chapters/07-database.md
+      - "08 · S3, uploads, and CloudFront": chapters/08-storage.md
+      - "09 · Security and edge": chapters/09-security.md
+      - "10 · Observability and cost": chapters/10-observability.md
+      - "11 · Terraform and CI/CD": chapters/11-terraform-cicd.md
+      - "12 · Failure labs": chapters/12-failure-labs.md
+  - Reference:
+      - API: reference/api.md
+      - Costs: reference/costs.md
+      - Troubleshooting: reference/troubleshooting.md
+      - Teardown: reference/teardown.md
+  - Diagrams: diagrams.md
+  - Article: article.md
+
+extra_css:
+  - assets/extra.css

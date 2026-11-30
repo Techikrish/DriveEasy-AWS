@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant CF as CloudFront
+    participant W as WAF
+    participant A as ALB
+    participant API as FastAPI
+    participant DB as PostgreSQL
+
+    B->>CF: GET app.example.com
+    CF-->>B: index.html + hashed assets
+    B->>W: GET api.example.com/api/v1/cars
+    W->>A: allowed request
+    A->>API: forward to healthy target
+    API->>DB: SELECT cars without overlapping blocks
+    DB-->>API: rows
+    API-->>B: JSON + Cache-Control: no-store

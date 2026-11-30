@@ -1,0 +1,11 @@
+flowchart LR
+    Dev[git push] --> CI[GitHub Actions CI]
+    CI -->|tests pass| Artifacts[(API tarball)]
+    CI -->|build| Web[(SPA build)]
+    Artifacts --> ASG[ASG instance refresh]
+    Web --> S3[(S3 web bucket)]
+    S3 --> CF[CloudFront invalidation]
+    ASG --> ALB[ALB]
+    CF --> Users[Users]
+    ALB --> Users
+    GH[GitHub OIDC] -.->|short-lived role| CI

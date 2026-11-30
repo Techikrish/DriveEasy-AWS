@@ -1,0 +1,20 @@
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant API as FastAPI
+    participant DB as PostgreSQL
+
+    B->>API: POST /bookings + Idempotency-Key
+    API->>DB: BEGIN
+    API->>DB: INSERT booking (pending)
+    API->>DB: INSERT car_blocks [start, end)
+    Note over DB: GiST exclusion constraint checks overlap
+    alt no overlap
+        DB-->>API: commit
+        API->>DB: payment authorized + history
+        API-->>B: 201 Created
+    else overlap
+        DB-->>API: SQLSTATE 23P01
+        API->>DB: ROLLBACK
+        API-->>B: 409 car_unavailable
+    end

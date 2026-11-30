@@ -1,0 +1,16 @@
+flowchart TB
+    subgraph AZA[Availability Zone A]
+        ALBA[ALB node]
+        AppA[API instance]
+        DataA[(RDS primary)]
+    end
+    subgraph AZB[Availability Zone B]
+        ALBB[ALB node]
+        AppB[API instance]
+        DataB[(RDS standby)]
+    end
+    ALBA --- ALBB
+    AppA --> DataA
+    AppB --> DataA
+    DataA -. synchronous replication .-> DataB
+    AppA -. replaced by ASG .-> AppB

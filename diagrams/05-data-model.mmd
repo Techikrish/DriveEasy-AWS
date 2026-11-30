@@ -1,0 +1,59 @@
+erDiagram
+    users ||--o{ bookings : places
+    locations ||--o{ cars : hosts
+    locations ||--o{ bookings : pickup
+    cars ||--o{ car_blocks : has
+    cars ||--o{ car_images : shows
+    bookings ||--|| car_blocks : owns
+    bookings ||--o{ booking_history : records
+    bookings ||--o{ booking_documents : requires
+    bookings ||--|| payments : charges
+
+    users {
+        uuid id PK
+        string email UK
+        string password_hash
+        string role
+    }
+    cars {
+        uuid id PK
+        uuid location_id FK
+        string make
+        string model
+        int year
+        string category
+        int daily_rate_cents
+        string status
+    }
+    bookings {
+        uuid id PK
+        string reference UK
+        uuid customer_id FK
+        uuid car_id FK
+        date start_date
+        date end_date
+        string status
+        int total_cents
+        string idempotency_key
+        timestamptz expires_at
+    }
+    car_blocks {
+        uuid id PK
+        uuid car_id FK
+        daterange period
+        string kind
+        uuid booking_id FK
+    }
+    booking_documents {
+        uuid id PK
+        uuid booking_id FK
+        string doc_type
+        string s3_key UK
+        string status
+    }
+    payments {
+        uuid id PK
+        uuid booking_id FK
+        int amount_cents
+        string status
+    }

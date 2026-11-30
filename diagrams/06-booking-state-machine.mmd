@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> pending: create hold
+    pending --> confirmed: confirm + capture
+    pending --> expired: hold elapses
+    pending --> cancelled: customer cancels
+    confirmed --> active: staff starts trip
+    confirmed --> completed: staff completes early
+    confirmed --> cancelled: customer cancels
+    active --> completed: staff returns car
+    completed --> [*]
+    cancelled --> [*]
+    expired --> [*]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant API as FastAPI
+    participant S3 as S3 documents
+
+    B->>API: POST /bookings/{id}/documents/presign
+    API->>API: auth + ownership + type + size
+    API-->>B: upload_url + fields + document_id
+    B->>S3: multipart POST with signed fields
+    S3-->>B: 204 No Content
+    B->>API: POST /documents/{id}/confirm
+    API->>S3: HEAD object
+    S3-->>API: size + metadata
+    API->>API: status=uploaded + history
+    API-->>B: document metadata

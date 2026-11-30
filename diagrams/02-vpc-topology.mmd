@@ -1,0 +1,15 @@
+flowchart TB
+    Internet((Internet)) --> IGW[Internet Gateway]
+    IGW --> PublicA[Public subnet A]
+    IGW --> PublicB[Public subnet B]
+    PublicA --> ALB[ALB node]
+    PublicB --> ALB
+    PublicA --> NAT[NAT Gateway]
+    NAT --> AppA[App subnet A]
+    NAT --> AppB[App subnet B]
+    AppA --> RDS[(RDS primary)]
+    AppB --> RDS
+    AppA --> Endpoint[S3 gateway endpoint]
+    AppB --> Endpoint
+    RDS --> DataA[Data subnet A]
+    RDS --> DataB[Data subnet B]

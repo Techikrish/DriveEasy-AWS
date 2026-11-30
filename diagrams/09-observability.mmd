@@ -1,0 +1,13 @@
+flowchart LR
+    API[FastAPI JSON logs] --> Agent[CloudWatch agent]
+    Agent --> Logs[CloudWatch Logs]
+    ALB[ALB metrics] --> CW[CloudWatch metrics]
+    EC2[EC2 metrics] --> CW
+    RDS[RDS metrics] --> CW
+    WAF[WAF metrics] --> CW
+    Logs --> Insights[Logs Insights]
+    CW --> Alarms[7 alarms]
+    Alarms --> SNS[SNS topic]
+    SNS --> Email[Email subscriber]
+    CW --> Dashboard[CloudWatch dashboard]
+    Budget[AWS Budget] --> Email

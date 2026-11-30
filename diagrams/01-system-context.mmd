@@ -1,0 +1,13 @@
+flowchart LR
+    User[Customer browser] -->|app.example.com| CF[CloudFront]
+    CF -->|OAC| WebS3[(S3 web bucket)]
+    User -->|api.example.com| R53[Route 53]
+    R53 --> WAF[AWS WAF]
+    WAF --> ALB[Application Load Balancer]
+    ALB --> ASG[EC2 Auto Scaling group]
+    ASG --> API[FastAPI]
+    API --> RDS[(RDS PostgreSQL)]
+    API --> Media[(S3 media)]
+    API --> Docs[(S3 documents)]
+    ASG --> CW[CloudWatch Logs]
+    CW --> Alarms[Alarms and SNS]
