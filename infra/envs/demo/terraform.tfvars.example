@@ -1,0 +1,48 @@
+# Copy to terraform.tfvars and edit. Never commit real account IDs or secrets.
+aws_region  = "us-east-1"
+project     = "driveeasy"
+environment = "demo"
+owner       = "your-name"
+
+# Networking
+vpc_cidr                 = "10.20.0.0/16"
+availability_zone_count  = 2
+single_nat_gateway       = true
+enable_flow_logs         = false
+
+# Compute
+app_instance_type = "t3.micro"
+app_min_size      = 1
+app_desired_capacity = 1
+app_max_size      = 3
+
+# Database
+db_instance_class        = "db.t4g.micro"
+db_engine_version        = "16"
+db_multi_az              = false
+db_backup_retention_days = 7
+db_deletion_protection   = false
+db_skip_final_snapshot   = true
+
+# Release
+artifact_version = "latest"
+
+# Alerts and budget
+alert_email        = "you@example.com"
+monthly_budget_usd = 100
+enable_dashboard   = true
+enable_budget      = true
+
+# Custom domain (optional). Leave empty to use CloudFront and ALB DNS names.
+domain_name    = ""
+hosted_zone_id = ""
+app_subdomain  = "app"
+api_subdomain  = "api"
+
+# GitHub Actions OIDC (optional). Leave empty to skip the deploy role.
+github_repo          = ""
+create_oidc_provider = true
+
+# Optional Terraform state bucket and lock table for the CI role.
+terraform_state_bucket = ""
+terraform_lock_table   = ""

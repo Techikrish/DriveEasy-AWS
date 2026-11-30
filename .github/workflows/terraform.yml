@@ -1,0 +1,100 @@
+name: Terraform
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Run a plan or an apply against the demo account"
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Format and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Format
+        run: terraform fmt -check -recursive infra
+
+      - name: Init without a backend
+        working-directory: infra/envs/demo
+        run: terraform init -backend=false -input=false
+
+      - name: Validate
+        working-directory: infra/envs/demo
+        run: terraform validate
+
+  plan:
+    name: Plan or apply
+    if: github.event_name == 'workflow_dispatch'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: infra/envs/demo
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: us-east-1
+
+      # The backend bucket is account-specific, so it is not committed.
+      # Set STATE_BUCKET and LOCK_TABLE as repository variables.
+      - name: Write the backend configuration
+        env:
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}
+        run: |
+          test -n "$STATE_BUCKET" || { echo "Set the TF_STATE_BUCKET repository variable"; exit 1; }
+          cat > backend.tf <<EOF
+          terraform {
+            backend "s3" {
+              bucket         = "$STATE_BUCKET"
+              key            = "driveeasy/demo/terraform.tfstate"
+              region         = "us-east-1"
+              encrypt        = true
+              dynamodb_table = "${LOCK_TABLE:-driveeasy-terraform-locks}"
+            }
+          }
+          EOF
+
+      - name: Init with remote state
+        run: terraform init -input=false
+
+      - name: Plan
+        if: inputs.action == 'plan'
+        run: terraform plan -input=false -no-color -out=tfplan
+
+      - name: Apply
+        if: inputs.action == 'apply'
+        run: |
+          terraform plan -input=false -no-color -out=tfplan
+          terraform apply -input=false -no-color tfplan

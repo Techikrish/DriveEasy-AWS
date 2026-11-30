@@ -1,0 +1,17 @@
+# Optional remote state. Create the bucket and lock table with infra/bootstrap
+# first, then copy this file to backend.tf and run:
+#
+#   terraform init -migrate-state
+#
+# Keeping the backend out of version control makes it obvious that state is
+# shared infrastructure, not a local file.
+
+terraform {
+  backend "s3" {
+    bucket         = "REPLACE-WITH-STATE-BUCKET"
+    key            = "driveeasy/demo/terraform.tfstate"
+    region         = "us-east-1"
+    encrypt        = true
+    dynamodb_table = "driveeasy-terraform-locks"
+  }
+}

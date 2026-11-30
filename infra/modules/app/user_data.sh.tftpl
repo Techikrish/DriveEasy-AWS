@@ -1,0 +1,140 @@
+#!/bin/bash
+# DriveEasy API bootstrap. Runs once on first boot as root.
+# Everything the instance needs is either in the release tarball or in
+# Secrets Manager. No credentials are baked into the AMI or user data.
+set -euxo pipefail
+
+exec > >(tee /var/log/driveeasy-bootstrap.log | logger -t driveeasy-bootstrap) 2>&1
+
+APP_DIR=/opt/driveeasy
+APP_USER=driveeasy
+LOG_DIR=/var/log/driveeasy
+REGION="${aws_region}"
+ARTIFACTS_BUCKET="${artifacts_bucket}"
+ARTIFACT_VERSION="${artifact_version}"
+DB_SECRET_ARN="${db_secret_arn}"
+APP_SECRET_ARN="${app_secret_arn}"
+MEDIA_BUCKET="${media_bucket}"
+DOCUMENTS_BUCKET="${documents_bucket}"
+APP_PORT="${app_port}"
+ENVIRONMENT="${environment}"
+LOG_GROUP="${log_group_name}"
+CORS_ORIGINS='${cors_origins_json}'
+
+dnf update -y
+dnf install -y python3.12 python3.12-pip tar gzip jq
+dnf install -y amazon-cloudwatch-agent || true
+
+if ! command -v aws >/dev/null 2>&1; then
+  dnf install -y awscli-2 || dnf install -y awscli
+fi
+
+if ! id -u "$APP_USER" >/dev/null 2>&1; then
+  useradd --system --home-dir "$APP_DIR" --shell /sbin/nologin "$APP_USER"
+fi
+
+mkdir -p "$APP_DIR" "$LOG_DIR" /etc/driveeasy
+
+# The release tarball is produced by deploy/build_release.sh and contains
+# app/, alembic/, alembic.ini, and requirements.txt at its root.
+aws s3 cp "s3://$ARTIFACTS_BUCKET/releases/$ARTIFACT_VERSION/driveeasy-api.tar.gz" \
+  /tmp/driveeasy-api.tar.gz --region "$REGION"
+
+tar -xzf /tmp/driveeasy-api.tar.gz -C "$APP_DIR"
+rm -f /tmp/driveeasy-api.tar.gz
+
+python3.12 -m venv "$APP_DIR/venv"
+"$APP_DIR/venv/bin/pip" install --upgrade pip wheel
+"$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt"
+
+DB_SECRET=$(aws secretsmanager get-secret-value \
+  --secret-id "$DB_SECRET_ARN" --region "$REGION" \
+  --query SecretString --output text)
+DB_URL=$(printf '%s' "$DB_SECRET" | jq -r .url)
+
+APP_SECRET=$(aws secretsmanager get-secret-value \
+  --secret-id "$APP_SECRET_ARN" --region "$REGION" \
+  --query SecretString --output text)
+JWT_SECRET=$(printf '%s' "$APP_SECRET" | jq -r .jwt_secret)
+
+cat > /etc/driveeasy/api.env <<ENVFILE
+ENVIRONMENT=$ENVIRONMENT
+DEBUG=false
+DATABASE_URL=$DB_URL
+JWT_SECRET=$JWT_SECRET
+ACCESS_TOKEN_EXPIRE_MINUTES=60
+CORS_ORIGINS=$CORS_ORIGINS
+S3_ENDPOINT_URL=
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+S3_REGION=$REGION
+S3_MEDIA_BUCKET=$MEDIA_BUCKET
+S3_DOCS_BUCKET=$DOCUMENTS_BUCKET
+S3_USE_PATH_STYLE=false
+PRESIGN_EXPIRE_SECONDS=900
+BOOKING_HOLD_MINUTES=15
+ENABLE_EXPIRY_WORKER=true
+READINESS_CHECK_S3=true
+GIT_COMMIT=${git_commit}
+ENVFILE
+
+chown root:"$APP_USER" /etc/driveeasy/api.env
+chmod 0640 /etc/driveeasy/api.env
+
+cat > /etc/systemd/system/driveeasy-api.service <<UNIT
+[Unit]
+Description=DriveEasy API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$APP_USER
+Group=$APP_USER
+WorkingDirectory=$APP_DIR
+EnvironmentFile=/etc/driveeasy/api.env
+ExecStartPre=$APP_DIR/venv/bin/alembic upgrade head
+ExecStart=$APP_DIR/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $APP_PORT --workers 2 --proxy-headers --forwarded-allow-ips=*
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+StandardOutput=append:$LOG_DIR/api.log
+StandardError=append:$LOG_DIR/api.log
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+if [ -x /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl ]; then
+  cat > /opt/aws/amazon-cloudwatch-agent/etc/driveeasy.json <<CWCONFIG
+{
+  "agent": {
+    "metrics_collection_interval": 60,
+    "run_as_user": "root"
+  },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "$LOG_DIR/api.log",
+            "log_group_name": "$LOG_GROUP",
+            "log_stream_name": "{instance_id}",
+            "retention_in_days": ${log_retention_days}
+          }
+        ]
+      }
+    }
+  }
+}
+CWCONFIG
+
+  /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+    -a fetch-config -m ec2 -s \
+    -c file:/opt/aws/amazon-cloudwatch-agent/etc/driveeasy.json || true
+fi
+
+chown -R "$APP_USER":"$APP_USER" "$APP_DIR" "$LOG_DIR"
+
+systemctl daemon-reload
+systemctl enable --now driveeasy-api

@@ -29,9 +29,13 @@ blob-report/
 *.tfstate.*
 *.tfplan
 terraform.tfvars
+backend.tf
 crash.log
 override.tf
 override.tf.json
+
+# Documentation build
+site/
 
 # OS / editors
 .DS_Store
