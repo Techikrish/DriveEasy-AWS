@@ -6,11 +6,6 @@ resource "aws_security_group" "alb" {
   description = "Public HTTP/HTTPS ingress for the Application Load Balancer."
   vpc_id      = var.vpc_id
 
-  # Rules are attached as separate resources below. Empty inline lists stop
-  # Terraform from creating the default allow-all egress rule.
-  ingress = []
-  egress  = []
-
   tags = merge(var.tags, { Name = "${var.name}-alb" })
 }
 
@@ -19,9 +14,6 @@ resource "aws_security_group" "app" {
   description = "EC2 application instances. Only the ALB may reach the app port."
   vpc_id      = var.vpc_id
 
-  ingress = []
-  egress  = []
-
   tags = merge(var.tags, { Name = "${var.name}-app" })
 }
 
@@ -29,9 +21,6 @@ resource "aws_security_group" "db" {
   name        = "${var.name}-db"
   description = "RDS PostgreSQL. Only application instances may connect."
   vpc_id      = var.vpc_id
-
-  ingress = []
-  egress  = []
 
   tags = merge(var.tags, { Name = "${var.name}-db" })
 }
