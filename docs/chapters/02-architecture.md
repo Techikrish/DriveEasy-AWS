@@ -77,25 +77,26 @@ For a learning project, the split makes the request path visible. For a global p
 
 ## The resource inventory
 
-Terraform creates roughly 95–120 resources. The count moves with optional features. The important groups:
+Terraform creates roughly 100 resources. The count moves with optional features. The important groups, and the file that owns each one:
 
-| Group | Resources | Why it exists |
-|---|---|---|
-| Network | VPC, 6 subnets, IGW, NAT, route tables, flow logs | Isolate tiers and provide egress |
-| Security groups | ALB, app, database | Allow only the traffic each tier needs |
-| Storage | 4 S3 buckets, policies, CORS, lifecycle | SPA, media, documents, releases |
-| Data | RDS, subnet group, parameter group, secret | Durable transactional storage |
-| App | ALB, target group, launch template, ASG, IAM role, log group | Run and scale the API |
-| Edge | CloudFront, OAC, bucket policy | Serve the SPA over HTTPS |
-| WAF | Web ACL, managed rules, rate rule, association | Filter bad traffic |
-| Observability | 7 alarms, dashboard, SNS topic, budget | Know when something is wrong |
-| CI | GitHub OIDC provider, deploy role | Deploy without static keys |
-| DNS | ACM certificate, validation records, aliases | HTTPS on custom domains |
+| Group | File | Resources | Why it exists |
+|---|---|---|---|
+| Network | `network.tf` | VPC, 6 subnets, IGW, NAT, route tables, S3 endpoint | Isolate tiers and provide egress |
+| Security groups | `security_groups.tf` | ALB, app, database groups and 10 rules | Allow only the traffic each tier needs |
+| Storage | `storage.tf` | 3 private S3 buckets, policies, CORS, lifecycle | Media, documents, releases |
+| Database | `database.tf` | RDS, subnet group, secret | Durable transactional storage |
+| Compute | `compute.tf` | IAM role, launch template, ASG, log group, scaling | Run and scale the API |
+| Load balancing | `load_balancer.tf` | ALB, target group, HTTP/HTTPS listeners | Accept and forward public traffic |
+| Edge | `cdn.tf` | Web bucket, OAC, CloudFront, bucket policy | Serve the SPA over HTTPS |
+| WAF | `waf.tf` | Web ACL, managed rules, rate rule, association | Filter bad traffic |
+| Observability | `observability.tf` | 7 alarms, dashboard, SNS topic, budget | Know when something is wrong |
+| CI | `github_oidc.tf` | GitHub OIDC provider, deploy role | Deploy without static keys |
+| DNS | `dns.tf` | ACM certificates, validation records, aliases | HTTPS on custom domains |
 
 You can see the exact list with:
 
 ```bash
-cd infra/envs/demo
+cd infra
 terraform state list | sort
 ```
 

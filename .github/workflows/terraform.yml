@@ -35,11 +35,11 @@ jobs:
         run: terraform fmt -check -recursive infra
 
       - name: Init without a backend
-        working-directory: infra/envs/demo
+        working-directory: infra
         run: terraform init -backend=false -input=false
 
       - name: Validate
-        working-directory: infra/envs/demo
+        working-directory: infra
         run: terraform validate
 
   plan:
@@ -53,7 +53,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: infra/envs/demo
+        working-directory: infra
     steps:
       - uses: actions/checkout@v4
 

@@ -1,0 +1,26 @@
+# Optional remote state.
+#
+# Local state works for a first apply, but it contains the database password
+# and the JWT key. For anything you care about, create the state bucket and
+# lock table in infra/bootstrap first, then:
+#
+#   cp backend.tf.example backend.tf
+#   # edit the bucket and table names
+#   terraform init -migrate-state
+#
+# backend.tf is git-ignored because the bucket name contains your account ID.
+# The GitHub Actions workflow writes the same block at deploy time.
+#
+# WHY A SEPARATE BOOTSTRAP?
+# The bucket that stores state cannot depend on the state it stores. Bootstrap
+# is the one unavoidable chicken-and-egg in Terraform.
+
+terraform {
+  backend "s3" {
+    bucket         = "REPLACE-WITH-STATE-BUCKET"
+    key            = "driveeasy/demo/terraform.tfstate"
+    region         = "us-east-1"
+    encrypt        = true
+    dynamodb_table = "driveeasy-terraform-locks"
+  }
+}

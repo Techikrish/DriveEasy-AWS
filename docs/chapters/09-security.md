@@ -20,7 +20,7 @@ The demo defends against:
 | Someone reads data at rest | S3 SSE, RDS encryption, encrypted EBS |
 | Someone reads data in transit | TLS at the edge; `sslmode=require` to RDS |
 | A secret lands in the repo | Secrets Manager, `.env` ignored, no secrets in user data |
-| A deploy role is over-scoped | Deploy policy limited to the buckets, distribution, ASG, SSM |
+| A deploy role is over-scoped | Deploy policy limited to the buckets, distribution, and ASG |
 
 It does **not** defend against a determined insider, a compromised AWS account, a supply-chain attack on a Python or npm package, or a real payment fraudster. Those need organisational controls, dependency pinning, and a payment provider.
 
@@ -126,7 +126,7 @@ DB_URL=$(printf '%s' "$DB_SECRET" | jq -r .url)
 It writes `/etc/driveeasy/api.env` with mode `0640`, owned by `root:driveeasy`. The systemd unit reads it as `EnvironmentFile`. The `driveeasy` user can read the file; other users cannot.
 
 !!! warning "Terraform state contains the password"
-    `random_password` is stored in the state file, and so is the secret version. The state bucket must be encrypted, versioned, and access-controlled. The bootstrap module does that. If you use a shared state bucket, treat it as a production secret store.
+    `random_password` is stored in the state file, and so is the secret version. The state bucket must be encrypted, versioned, and access-controlled. The bootstrap stack does that. If you use a shared state bucket, treat it as a production secret store.
 
 Rotation is a manual exercise in the demo: update the secret, restart the service, and verify. In production you would use Secrets Manager rotation with a Lambda, or RDS-managed rotation, and make the app tolerate a brief credential change.
 
@@ -179,7 +179,7 @@ That is fine for a lab and unacceptable for production. The API carries JWTs and
 
 ## GitHub OIDC
 
-The CI module creates:
+The GitHub OIDC configuration in `infra/github_oidc.tf` creates:
 
 - An OIDC provider for `token.actions.githubusercontent.com` (or reuses one).
 - A role `driveeasy-github-deploy` that trusts a token only when:
@@ -191,9 +191,7 @@ The role policy allows:
 - `s3:PutObject`, `s3:DeleteObject` on the web bucket.
 - `s3:PutObject` on `artifacts/releases/*`.
 - `cloudfront:CreateInvalidation` on one distribution.
-- `autoscaling:StartInstanceRefresh`, `DescribeInstanceRefreshes`.
-- `ssm:SendCommand`, `GetCommandInvocation` on instances.
-- `ec2:DescribeInstances`, `autoscaling:DescribeAutoScalingGroups`.
+- `autoscaling:StartInstanceRefresh` and `DescribeInstanceRefreshes`.
 - Terraform state access if the state bucket and lock table names are provided.
 
 There are no long-lived AWS keys in GitHub. The workflow requests a short-lived token, assumes the role, and the credentials expire. If the repository is renamed or the branch changes, the trust policy must be updated; that is a feature, not a bug.

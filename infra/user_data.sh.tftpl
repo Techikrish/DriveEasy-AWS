@@ -1,0 +1,218 @@
+#!/bin/bash
+# ---------------------------------------------------------------------------
+# DriveEasy API bootstrap
+#
+# This script runs once, as root, the first time an instance boots. It is
+# rendered by Terraform and passed to the launch template as user data.
+#
+# GOLDEN RULE: no secrets here. The script downloads code from S3 and asks
+# Secrets Manager for the database URL and JWT key at boot. The instance role
+# supplies temporary credentials; there are no access keys on disk.
+#
+# IF THE INSTANCE NEVER BECOMES HEALTHY
+# Open a Session Manager shell and read /var/log/driveeasy-bootstrap.log. The
+# `set -x` output shows the exact command that failed. The most common causes
+# are a missing release tarball, a secret the role cannot read, or a
+# security-group rule that blocks DNS or HTTPS.
+# ---------------------------------------------------------------------------
+set -euxo pipefail
+
+# Send every line to the boot log and to the system journal. The CloudWatch
+# agent ships only the application log; read this bootstrap log over SSM.
+exec > >(tee /var/log/driveeasy-bootstrap.log | logger -t driveeasy-bootstrap) 2>&1
+
+# ---------------------------------------------------------------------------
+# 1. Paths and values rendered by Terraform
+# ---------------------------------------------------------------------------
+APP_DIR=/opt/driveeasy
+APP_USER=driveeasy
+LOG_DIR=/var/log/driveeasy
+REGION="${aws_region}"
+ARTIFACTS_BUCKET="${artifacts_bucket}"
+ARTIFACT_VERSION="${artifact_version}"
+DB_SECRET_ARN="${db_secret_arn}"
+APP_SECRET_ARN="${app_secret_arn}"
+MEDIA_BUCKET="${media_bucket}"
+DOCUMENTS_BUCKET="${documents_bucket}"
+APP_PORT="${app_port}"
+ENVIRONMENT="${environment}"
+LOG_GROUP="${log_group_name}"
+CORS_ORIGINS='${cors_origins_json}'
+
+# ---------------------------------------------------------------------------
+# 2. Base packages
+#
+# Python 3.12 runs the API. tar and gzip unpack the release. jq reads the
+# JSON secret. The AWS CLI downloads the tarball and calls Secrets Manager.
+# `dnf update` is convenient for a lab; a production AMI would be baked and
+# tested instead of updating at boot.
+# ---------------------------------------------------------------------------
+dnf update -y
+dnf install -y python3.12 python3.12-pip tar gzip jq
+dnf install -y amazon-cloudwatch-agent || true
+
+if ! command -v aws >/dev/null 2>&1; then
+  dnf install -y awscli-2 || dnf install -y awscli
+fi
+
+# ---------------------------------------------------------------------------
+# 3. A system user with no login shell
+#
+# The API should not run as root. This user owns the code and the log
+# directory but cannot log in.
+# ---------------------------------------------------------------------------
+if ! id -u "$APP_USER" >/dev/null 2>&1; then
+  useradd --system --home-dir "$APP_DIR" --shell /sbin/nologin "$APP_USER"
+fi
+
+mkdir -p "$APP_DIR" "$LOG_DIR" /etc/driveeasy
+
+# ---------------------------------------------------------------------------
+# 4. Download the release
+#
+# deploy/build_release.sh uploads a tarball with app/, alembic/,
+# alembic.ini, and requirements.txt at its root. `latest` is a mutable
+# pointer; a git SHA is an immutable release. If this fails, check the bucket
+# name, the artifact_version, and the instance role's S3 permission.
+# ---------------------------------------------------------------------------
+aws s3 cp "s3://$ARTIFACTS_BUCKET/releases/$ARTIFACT_VERSION/driveeasy-api.tar.gz" \
+  /tmp/driveeasy-api.tar.gz --region "$REGION"
+
+tar -xzf /tmp/driveeasy-api.tar.gz -C "$APP_DIR"
+rm -f /tmp/driveeasy-api.tar.gz
+
+# ---------------------------------------------------------------------------
+# 5. Python environment
+#
+# A virtual environment keeps the app's dependencies away from the system
+# Python. This is the slowest part of the first boot (usually 1-3 minutes).
+# ---------------------------------------------------------------------------
+python3.12 -m venv "$APP_DIR/venv"
+"$APP_DIR/venv/bin/pip" install --upgrade pip wheel
+"$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt"
+
+# ---------------------------------------------------------------------------
+# 6. Read secrets
+#
+# The role can read exactly two secrets: the database URL and the JWT key.
+# `--query SecretString` returns the JSON; jq extracts the field we need.
+# If this fails with AccessDenied, the instance profile or secret ARN is wrong.
+# ---------------------------------------------------------------------------
+DB_SECRET=$(aws secretsmanager get-secret-value \
+  --secret-id "$DB_SECRET_ARN" --region "$REGION" \
+  --query SecretString --output text)
+DB_URL=$(printf '%s' "$DB_SECRET" | jq -r .url)
+
+APP_SECRET=$(aws secretsmanager get-secret-value \
+  --secret-id "$APP_SECRET_ARN" --region "$REGION" \
+  --query SecretString --output text)
+JWT_SECRET=$(printf '%s' "$APP_SECRET" | jq -r .jwt_secret)
+
+# ---------------------------------------------------------------------------
+# 7. Write the environment file
+#
+# systemd reads this file, not the shell. It is owned by root and group-read
+# by the app user, so the API can read it but other users cannot. The S3
+# endpoint variables are empty because the app uses the real AWS S3 service;
+# local development fills them in.
+# ---------------------------------------------------------------------------
+cat > /etc/driveeasy/api.env <<ENVFILE
+ENVIRONMENT=$ENVIRONMENT
+DEBUG=false
+DATABASE_URL=$DB_URL
+JWT_SECRET=$JWT_SECRET
+ACCESS_TOKEN_EXPIRE_MINUTES=60
+CORS_ORIGINS=$CORS_ORIGINS
+S3_ENDPOINT_URL=
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+S3_REGION=$REGION
+S3_MEDIA_BUCKET=$MEDIA_BUCKET
+S3_DOCS_BUCKET=$DOCUMENTS_BUCKET
+S3_USE_PATH_STYLE=false
+PRESIGN_EXPIRE_SECONDS=900
+BOOKING_HOLD_MINUTES=15
+ENABLE_EXPIRY_WORKER=true
+READINESS_CHECK_S3=true
+GIT_COMMIT=${git_commit}
+ENVFILE
+
+chown root:"$APP_USER" /etc/driveeasy/api.env
+chmod 0640 /etc/driveeasy/api.env
+
+# ---------------------------------------------------------------------------
+# 8. systemd unit
+#
+# ExecStartPre runs migrations before the API starts. If a migration fails,
+# systemd retries every 5 seconds and the ALB health check stays red, which is
+# the correct outcome: do not serve traffic against a half-migrated schema.
+# `--proxy-headers` trusts the ALB's X-Forwarded-* headers. The instance
+# security group only accepts traffic from the ALB, so that trust is bounded.
+# ---------------------------------------------------------------------------
+cat > /etc/systemd/system/driveeasy-api.service <<UNIT
+[Unit]
+Description=DriveEasy API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$APP_USER
+Group=$APP_USER
+WorkingDirectory=$APP_DIR
+EnvironmentFile=/etc/driveeasy/api.env
+ExecStartPre=$APP_DIR/venv/bin/alembic upgrade head
+ExecStart=$APP_DIR/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $APP_PORT --workers 2 --proxy-headers --forwarded-allow-ips=*
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+StandardOutput=append:$LOG_DIR/api.log
+StandardError=append:$LOG_DIR/api.log
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+# ---------------------------------------------------------------------------
+# 9. CloudWatch agent
+#
+# The agent tails the API log and ships it to the log group Terraform created.
+# It uses the instance role, so no credentials are configured here. If the
+# agent is missing, the API still runs; you just lose centralized logs.
+# ---------------------------------------------------------------------------
+if [ -x /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl ]; then
+  cat > /opt/aws/amazon-cloudwatch-agent/etc/driveeasy.json <<CWCONFIG
+{
+  "agent": {
+    "metrics_collection_interval": 60,
+    "run_as_user": "root"
+  },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "$LOG_DIR/api.log",
+            "log_group_name": "$LOG_GROUP",
+            "log_stream_name": "{instance_id}",
+            "retention_in_days": ${log_retention_days}
+          }
+        ]
+      }
+    }
+  }
+}
+CWCONFIG
+
+  /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+    -a fetch-config -m ec2 -s \
+    -c file:/opt/aws/amazon-cloudwatch-agent/etc/driveeasy.json || true
+fi
+
+# ---------------------------------------------------------------------------
+# 10. Hand ownership to the app user and start the service
+# ---------------------------------------------------------------------------
+chown -R "$APP_USER":"$APP_USER" "$APP_DIR" "$LOG_DIR"
+
+systemctl daemon-reload
+systemctl enable --now driveeasy-api

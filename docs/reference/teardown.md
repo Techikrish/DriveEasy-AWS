@@ -19,7 +19,7 @@ aws configure get region
 2. **List what Terraform owns.**
 
 ```bash
-cd infra/envs/demo
+cd infra
 terraform state list | sort
 ```
 
@@ -50,7 +50,7 @@ The web, media, documents, and artifacts buckets have versioning enabled. `aws s
 Run this **before** `terraform destroy`:
 
 ```bash
-cd infra/envs/demo
+cd infra
 
 for bucket in \
   "$(terraform output -raw web_bucket_name)" \
@@ -77,7 +77,7 @@ This can take a while for a bucket with many versions. It is idempotent; rerun i
 ## Destroy the environment
 
 ```bash
-cd infra/envs/demo
+cd infra
 terraform destroy
 ```
 
@@ -100,11 +100,10 @@ Do not delete the state bucket while the environment still exists. You will lose
 
 ## Destroy the bootstrap stack
 
-Only after the environment is gone and you are sure you will not need the state:
+Only after the environment is gone and you are sure you will not need the state. From the repository root:
 
 ```bash
-cd infra/bootstrap
-terraform destroy
+terraform -chdir=infra/bootstrap destroy
 ```
 
 This removes the state bucket and the lock table. If the state bucket is versioned, empty it first with the same loop.
@@ -212,7 +211,7 @@ Save this outside the repository, fill in the variables, and read it before runn
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-cd infra/envs/demo
+cd infra
 
 # 1. Optional snapshot
 # aws rds create-db-snapshot ...

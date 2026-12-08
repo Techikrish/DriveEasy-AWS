@@ -46,7 +46,7 @@ Those requirements produce a specific architecture:
 | Staff and customers | JWT roles; ownership checks that return `404` |
 | Fleet maintenance | Maintenance rows share the booking constraint |
 | Cheap demo | One NAT Gateway, single-AZ RDS by default |
-| Reproducible | Terraform modules and a remote state bucket |
+| Reproducible | One commented Terraform root and a remote state bucket |
 | Deployable without keys | GitHub OIDC and an instance profile |
 
 ---
@@ -78,7 +78,7 @@ This is a teaching project, so some things are deliberately simplified. The simp
 | No antivirus on uploads | S3 event → Lambda → GuardDuty Malware Protection |
 | No rate limit per user | WAF + API gateway or app-level quotas |
 
-The parts that are **not** simplified are the ones the course is about: the database constraint, the private network, the IAM boundaries, the presigned upload flow, the Terraform module structure, and the deployment pipeline.
+The parts that are **not** simplified are the ones the course is about: the database constraint, the private network, the IAM boundaries, the presigned upload flow, the Terraform dependency graph, and the deployment pipeline.
 
 !!! note "The honest version"
     You should not run a real rental business on this repo without adding payments, identity verification, insurance, privacy controls, and a security review. The point is to learn how the AWS pieces fit together, not to skip the hard parts of a regulated business.
@@ -91,7 +91,7 @@ By the end of the curriculum you should be able to:
 
 - Draw the VPC, subnet, route table, and security group layout from memory.
 - Explain why the database is in a private subnet and how the API reaches S3 without a public IP.
-- Write a Terraform module with variables, outputs, and a remote backend.
+- Read and change a Terraform root with variables, locals, outputs, and a remote backend.
 - Explain the difference between an ALB target group health check and an EC2 status check.
 - Trace a presigned S3 upload from the browser to the bucket and back.
 - Read a CloudWatch alarm and know which metric is lying to you.
@@ -109,7 +109,7 @@ The repository was built in five passes. They map to the chapters:
 |---|---|---|
 | A | FastAPI, PostgreSQL, migrations, booking transaction, 47 tests | 3, 4 |
 | B | React SPA, Playwright journeys, screenshots | 3 |
-| C | Terraform modules, bootstrap, deploy scripts, CI workflows | 5–11 |
+| C | Terraform root, bootstrap, deploy scripts, CI workflows | 5–11 |
 | D | Documentation, diagrams, labs, quizzes | all |
 | E | Long-form article and final QA | article |
 

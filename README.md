@@ -21,7 +21,7 @@ The centrepiece is a database guarantee: **the same car cannot be double-booked,
 | Storage | Private S3 buckets, presigned uploads, CloudFront with Origin Access Control |
 | Security | IAM roles, Secrets Manager, WAF managed rules, TLS, least-privilege buckets |
 | Operations | JSON logs, CloudWatch alarms, dashboard, SNS alerts, AWS Budget |
-| Delivery | Terraform modules, remote state, GitHub Actions with OIDC, rolling instance refresh |
+| Delivery | One commented Terraform root, remote state, GitHub Actions with OIDC, rolling instance refresh |
 | Failure | Concurrency, expired holds, instance loss, database failover, WAF bursts, restore drills |
 | Cost | A realistic monthly estimate and a teardown checklist |
 
@@ -125,9 +125,9 @@ The API instances have no public IPs. They reach S3 through a gateway VPC endpoi
 | Database hosting | RDS PostgreSQL | Backups, failover, encryption, private networking |
 | Secrets | Secrets Manager | Database URL and JWT secret, fetched at boot |
 | Observability | CloudWatch + SNS | Logs, metrics, alarms, dashboard, budget |
-| IaC | Terraform 1.9+ | Modules, remote state, reviewable plans |
+| IaC | Terraform 1.9+ | One readable root, remote state, reviewable plans |
 | CI/CD | GitHub Actions + OIDC | No long-lived AWS keys in GitHub |
-| Local runtime | Docker Compose + PostgreSQL + SeaweedFS | Real database and S3-compatible API without cloud spend |
+| Local runtime | Docker Compose + PostgreSQL + object storage | Real database and S3 API without cloud spend |
 
 ---
 
@@ -148,10 +148,11 @@ web/                  React SPA
   src/pages/          search, detail, checkout, confirmation, trips, admin
   e2e/                Playwright customer and staff journeys
 infra/
-  bootstrap/          S3 state bucket + DynamoDB lock table
-  modules/            network, security_groups, storage, data, app, edge,
-                      waf, observability, ci, dns
-  envs/demo/          the environment that wires the modules together
+  bootstrap/          S3 state bucket + DynamoDB lock table (separate state)
+  *.tf                one root: network, security, storage, database, compute,
+                      ALB, CloudFront, DNS, WAF, observability, GitHub OIDC
+  user_data.sh.tftpl  the EC2 boot script
+  README.md           read this first if Terraform is new
 deploy/               release build, API rollout, SPA publish
 docs/                 MkDocs curriculum and screenshots
 article/              the long-form Medium article
@@ -297,42 +298,50 @@ The Playwright journeys cover the public site, a full customer booking (hold →
 
 ## Deploying to AWS
 
-You need an AWS account, a domain (optional but recommended), and Terraform 1.9+.
+You need an AWS account, Terraform 1.9+, and a Route 53 domain for the full HTTPS UI. The domain is optional only for API smoke tests; the hosted SPA needs it to call the API without mixed-content blocking.
+
+> **New to Terraform?** Read [`infra/README.md`](infra/README.md) before you run anything. It lists the files in reading order, draws the dependency chain, and explains why this project uses one root instead of a module tree. Chapter 11 goes deeper.
 
 ### 1. Bootstrap remote state
 
+Run these from the repository root:
+
 ```bash
-cd infra/bootstrap
-terraform init
-terraform apply \
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap apply \
   -var state_bucket_name=driveeasy-terraform-state-<unique-suffix> \
   -var lock_table_name=driveeasy-terraform-locks
 ```
 
-Copy the output values into `infra/envs/demo/backend.tf` using `backend.tf.example` as the template, then initialise with `-migrate-state`.
+Copy the output values into `infra/backend.tf` using `infra/backend.tf.example` as the template, then initialise with `-migrate-state`:
+
+```bash
+terraform -chdir=infra init -migrate-state
+```
 
 ### 2. Configure the environment
 
 ```bash
-cd infra/envs/demo
-cp terraform.tfvars.example terraform.tfvars
-# edit: owner, alert_email, domain_name, github_repo
-terraform init
-terraform plan -out=tfplan
-terraform apply tfplan
+cp infra/terraform.tfvars.example infra/terraform.tfvars
+# edit infra/terraform.tfvars: owner, alert_email, domain_name, github_repo
+terraform -chdir=infra init
+terraform -chdir=infra plan -out=tfplan
+terraform -chdir=infra apply tfplan
 ```
 
-The plan creates roughly **95–120 resources**, depending on optional features. Expect the first apply to take 15–25 minutes because RDS and CloudFront are slow to create.
+The plan creates roughly **100 resources**, depending on optional features. Expect the first apply to take 15–25 minutes because RDS and CloudFront are slow to create.
 
 Important outputs:
 
 ```bash
-terraform output app_url
-terraform output api_url
-terraform output alb_dns_name
-terraform output database_secret_arn
-terraform output artifacts_bucket_name
-terraform output autoscaling_group_name
+terraform -chdir=infra output app_url
+terraform -chdir=infra output api_url
+terraform -chdir=infra output alb_dns_name
+terraform -chdir=infra output database_secret_arn
+terraform -chdir=infra output artifacts_bucket_name
+terraform -chdir=infra output autoscaling_group_name
+terraform -chdir=infra output cloudfront_distribution_id
+terraform -chdir=infra output target_group_arn
 ```
 
 ### 3. Publish the first release
@@ -340,11 +349,11 @@ terraform output autoscaling_group_name
 The launch template expects an API tarball at `s3://<artifacts>/releases/latest/driveeasy-api.tar.gz` and the SPA in the web bucket.
 
 ```bash
-export ARTIFACTS_BUCKET=$(terraform output -raw artifacts_bucket_name)
-export ASG_NAME=$(terraform output -raw autoscaling_group_name)
-export WEB_BUCKET=$(terraform output -raw web_bucket_name)
-export DISTRIBUTION_ID=<cloudfront-distribution-id>
-export API_BASE_URL=$(terraform output -raw api_url)
+export ARTIFACTS_BUCKET=$(terraform -chdir=infra output -raw artifacts_bucket_name)
+export ASG_NAME=$(terraform -chdir=infra output -raw autoscaling_group_name)
+export WEB_BUCKET=$(terraform -chdir=infra output -raw web_bucket_name)
+export DISTRIBUTION_ID=$(terraform -chdir=infra output -raw cloudfront_distribution_id)
+export API_BASE_URL=$(terraform -chdir=infra output -raw api_url)
 
 ./deploy/deploy_api.sh
 ./deploy/deploy_web.sh
@@ -354,9 +363,9 @@ export API_BASE_URL=$(terraform output -raw api_url)
 
 ### 4. DNS and HTTPS
 
-Set `domain_name`, `hosted_zone_id` (or leave empty for lookup), `app_subdomain`, and `api_subdomain`. Terraform requests an ACM certificate in `us-east-1`, validates it with Route 53, creates the CloudFront alias, and attaches the API certificate to the ALB. The ALB redirects HTTP to HTTPS once a certificate exists.
+Set `domain_name` and `hosted_zone_id` (or leave the zone ID empty for lookup). Terraform creates `app.<domain>` and `api.<domain>`, requests an ACM certificate in `us-east-1` for CloudFront, validates it with Route 53, creates the CloudFront alias, and attaches the API certificate to the ALB. The ALB redirects HTTP to HTTPS once a certificate exists.
 
-If you skip the domain, the stack still works through the CloudFront and ALB DNS names. The API will be HTTP-only until you add a certificate.
+If you skip the domain, Terraform still creates the CloudFront and ALB hostnames, but the API is HTTP-only. A browser loading the HTTPS SPA will block those calls as mixed content. Use the domain path for the full UI, or use `curl` against the ALB for API smoke tests.
 
 ### 5. GitHub Actions
 
@@ -364,13 +373,13 @@ Set `github_repo = "owner/name"` and apply. Terraform creates an OIDC provider a
 
 | Kind | Name | Value |
 |---|---|---|
-| Secret | `AWS_DEPLOY_ROLE_ARN` | `terraform output github_deploy_role_arn` |
+| Secret | `AWS_DEPLOY_ROLE_ARN` | `terraform -chdir=infra output -raw github_deploy_role_arn` |
 | Secret | `AWS_TERRAFORM_ROLE_ARN` | A role allowed to manage the stack |
 | Variable | `AWS_REGION` | `us-east-1` |
 | Variable | `ARTIFACTS_BUCKET` | Terraform output |
 | Variable | `ASG_NAME` | Terraform output |
 | Variable | `WEB_BUCKET` | Terraform output |
-| Variable | `CLOUDFRONT_DISTRIBUTION_ID` | CloudFront distribution ID |
+| Variable | `CLOUDFRONT_DISTRIBUTION_ID` | `cloudfront_distribution_id` output |
 | Variable | `API_BASE_URL` | `https://api.example.com` |
 
 The `Deploy` workflow assumes the role with OIDC, builds both artifacts, publishes them, and waits for the instance refresh. No AWS access keys are stored in GitHub.
@@ -406,11 +415,11 @@ All alarms publish to an SNS topic. Set `alert_email` to receive them.
 
 ### Dashboard
 
-`terraform output cloudwatch_dashboard_name` names a dashboard with ALB, ASG, and RDS widgets. Open it in the CloudWatch console after the first deploy.
+`terraform -chdir=infra output cloudwatch_dashboard_name` names a dashboard with ALB, ASG, and RDS widgets. Open it in the CloudWatch console after the first deploy.
 
 ### Budget
 
-`monthly_budget_usd` creates an AWS Budget with an alert at 80% of actual spend and another at 100% of the forecast. Budgets are account-wide; the demo stack is the only thing in a fresh account, so the number is meaningful. Set `enable_budget = false` if your account already has central budgets.
+`monthly_budget_usd` creates an AWS Budget with an alert at 80% of actual spend and another at 100% of the forecast. Budgets are account-wide; the demo stack is the only thing in a fresh account, so the number is meaningful. If your account already has central budgets, delete the `aws_budgets_budget.monthly` block and keep the alarms.
 
 ---
 
@@ -456,18 +465,17 @@ The NAT Gateway and ALB dominate. For a learning session, run `terraform destroy
 ### Teardown
 
 ```bash
-cd infra/envs/demo
-terraform destroy
+terraform -chdir=infra destroy
 ```
 
-The S3 buckets are versioned, so a bucket with old versions or delete markers will block deletion. Empty every version first, before you destroy the stack:
+The S3 buckets are versioned, so a bucket with old versions or delete markers will block deletion. Empty every version first, from the repository root, before you destroy the stack:
 
 ```bash
 for bucket in \
-  "$(terraform output -raw web_bucket_name)" \
-  "$(terraform output -raw media_bucket_name)" \
-  "$(terraform output -raw documents_bucket_name)" \
-  "$(terraform output -raw artifacts_bucket_name)"; do
+  "$(terraform -chdir=infra output -raw web_bucket_name)" \
+  "$(terraform -chdir=infra output -raw media_bucket_name)" \
+  "$(terraform -chdir=infra output -raw documents_bucket_name)" \
+  "$(terraform -chdir=infra output -raw artifacts_bucket_name)"; do
   aws s3api list-object-versions --bucket "$bucket" --output json \
     | jq -r '(.Versions[]?, .DeleteMarkers[]?) | "\(.Key) \(.VersionId)"' \
     | while read -r key version; do

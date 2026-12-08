@@ -17,7 +17,7 @@ You do **not** need:
 - Kubernetes experience
 - A paid AWS support plan
 - A domain (optional, but it makes the HTTPS chapter real)
-- Prior Terraform experience (chapter 11 explains the module layout)
+- Prior Terraform experience (chapter 11 explains the file layout and when to extract modules)
 
 ---
 
@@ -68,12 +68,12 @@ There are three paths:
 
 **The guided course.** Read chapters 1–12 in order. Run the local labs in chapter 3 and 4 before touching AWS. Deploy in chapter 11. Run the failure labs in chapter 12. This is the path the article follows.
 
-**The reference path.** You already know AWS and want the design. Read chapters 2, 4, 5, 8, and 9, then the Terraform module tree.
+**The reference path.** You already know AWS and want the design. Read chapters 2, 4, 5, 8, and 9, then the Terraform root in `infra/`.
 
 **The interview path.** Read chapter 4 until you can explain the exclusion constraint from memory, then chapter 5 until you can draw the subnet diagram on a whiteboard. Those two chapters carry most of the architectural signal.
 
 !!! warning "AWS costs real money"
-    The demo costs roughly **$85–$100 per month** if left running, dominated by the NAT Gateway and the Application Load Balancer. Set `alert_email`, keep the budget alarm enabled, and follow the [teardown guide](reference/teardown.md) when you finish. Do not leave a lab running for a week because you forgot.
+    The demo costs roughly **$85–$100 per month** if left running, dominated by the NAT Gateway and the Application Load Balancer. Set `alert_email`, keep the budget alarm in place, and follow the [teardown guide](reference/teardown.md) when you finish. Do not leave a lab running for a week because you forgot.
 
 ---
 

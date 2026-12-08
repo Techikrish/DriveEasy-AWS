@@ -2,13 +2,13 @@
 
 **A hands-on guide to VPCs, load balancers, PostgreSQL constraints, private S3 uploads, Terraform, and the failure labs that make the architecture real.**
 
-Most AWS tutorials teach you to launch a server and put a database behind it. That is a good start, and it is not enough. The interesting part of production is not the happy path. It is what happens when two customers click **Book** at the same moment, when an instance disappears, when a database fails over, or when a file upload has to bypass your API without becoming public.
+Most AWS tutorials teach you to launch a server and put a database behind it. The interesting part of production is not the happy path. It is what happens when two customers click **Book** at the same moment, when an instance disappears, when a database fails over, or when a file upload has to bypass your API without becoming public.
 
-This article builds **DriveEasy**, a car-rental platform with a deliberately small application and a deliberately production-shaped AWS environment. The centrepiece is a database guarantee: the same car cannot be double-booked, even if fifty requests arrive at the same instant. The guarantee is enforced by PostgreSQL, not by application code, so it survives retries, multiple API instances, and the messy reality of a distributed system.
+This article builds **DriveEasy**, a car-rental platform with a deliberately small application and a deliberately production-shaped AWS environment. The centrepiece is a database guarantee: the same car cannot be double-booked, even if fifty requests arrive at the same instant. PostgreSQL enforces it, not application code, so it survives retries, multiple instances, and a distributed system's messy reality.
 
-The full repository, the twelve-chapter curriculum, the diagrams, and the labs live alongside this article. This is the long read that ties them together. It is written for someone who has clicked around the AWS console but has never built a VPC from scratch, and for someone who knows AWS but wants a concrete example of a constraint doing the work that a distributed lock usually pretends to do.
+The full repository, curriculum, diagrams, and labs live alongside this article. It is written for someone who has clicked around the AWS console but never built a VPC, and for someone who knows AWS but wants a constraint doing the work a distributed lock usually fakes.
 
-> **What this is not:** a claim that a demo is a production system. Payments are simulated, identity verification is out of scope, and the stack is single-region. Every simplification is named. The parts that are not simplified — the database constraint, the private network, the IAM boundaries, the presigned upload flow, the Terraform modules, and the deployment pipeline — are the parts worth learning.
+> **What this is not:** a claim that a demo is a production system. Payments are simulated, identity verification is out of scope, and the stack is single-region. Every simplification is named. The parts that are not simplified — the database constraint, the private network, the IAM boundaries, the presigned upload flow, the Terraform graph, and the deployment pipeline — are the parts worth learning.
 
 ---
 
@@ -27,19 +27,19 @@ Request A checks, sees nothing, and inserts. Request B checks before A commits, 
 
 The usual fixes are locks:
 
-- **A process mutex.** Works until there is a second API instance, which is the entire point of a load balancer.
+- **A process mutex.** Works until there is a second API instance.
 - **A Redis lock.** Works until the lock expires while the first request is still writing, or Redis is unavailable, or someone forgets to use it in a new code path.
-- **`SELECT ... FOR UPDATE` on the car row.** Better, but it serialises every booking for the car, including non-overlapping dates, and it is easy to bypass in a new endpoint.
+- **`SELECT ... FOR UPDATE` on the car row.** Better, but it serialises non-overlapping dates too, and is easy to bypass in a new endpoint.
 
 Each fix puts the rule in a place that can drift from the data. The durable fix is to make overlapping rows impossible to store. PostgreSQL can do that with an exclusion constraint, and that is the spine of DriveEasy.
 
-The application is a car rental site because a rental site has three properties a ticket queue does not:
+A rental site has three properties a ticket queue lacks:
 
 - **Time ranges.** A booking occupies `[start, end)`, and overlap is the whole problem.
 - **Scarce inventory.** A ticket can be duplicated; a car cannot.
 - **Real files.** A driver's licence is private, larger than a JSON body, and should not pass through the API.
 
-Those properties exercise the database, the network, and the storage layer in ways that a CRUD demo does not.
+Those properties exercise the database, network, and storage in ways a CRUD demo does not.
 
 ---
 
@@ -61,7 +61,7 @@ The stack:
 | Database hosting | RDS PostgreSQL |
 | Secrets | Secrets Manager |
 | Observability | CloudWatch Logs, metrics, alarms, dashboard, SNS, Budget |
-| Infrastructure | Terraform 1.9+ with modules and remote state |
+| Infrastructure | Terraform 1.9+ with one commented root and remote state |
 | Delivery | GitHub Actions with OIDC, no long-lived AWS keys |
 | Local runtime | Docker Compose with PostgreSQL and S3-compatible storage |
 
@@ -110,7 +110,7 @@ For DriveEasy, the failure is a double booking. The requirements that follow fro
 | Staff and customers | JWT roles plus ownership checks |
 | Maintenance | Maintenance rows share the booking constraint |
 | Cheap demo | One NAT Gateway, single-AZ RDS by default |
-| Reproducible | Terraform modules and remote state |
+| Reproducible | One Terraform root and remote state |
 | Deploy without keys | GitHub OIDC and an instance profile |
 
 Notice how many of these are not AWS decisions. The hardest one is a PostgreSQL decision. The cloud is where the app runs; the database is where the promise is kept.
@@ -553,19 +553,19 @@ A common shortcut is two subnets: public and private, with the database in the p
 - The app tier needs outbound internet access (S3, Secrets Manager, package installs at boot).
 - The data tier should have no outbound internet path and no reason to initiate connections.
 
-Separate data subnets let you give RDS a route table with no default route at all. The database can still be reached from the app subnets over the local VPC route, but it cannot call out. That is a useful property and a good habit.
+Separate data subnets let you give RDS a route table with no default route at all. The database can still be reached from the app subnets over the local VPC route, but it cannot call out.
 
-In this stack, the data subnets share the app route tables, so they do have a NAT route. A stricter production layout would give the data tier its own route table with only the local route. The security group still prevents the database from accepting anything except 5432 from the app group. The trade-off is visible, and the fix is a good first Terraform exercise.
+In this stack, the data subnets share the app route tables, so they have a NAT route. A stricter layout gives the data tier its own route table with only the local route. The database security group already blocks outbound traffic; adding that second boundary is a good first exercise.
 
 ## The NAT Gateway decision
 
-A NAT Gateway costs roughly **$0.045 per hour** plus data processing. One gateway is about **$33/month**; two are about **$66/month**. For a demo, the module defaults to one:
+A NAT Gateway costs roughly **$0.045 per hour** plus data processing. One gateway is about **$33/month**; two are about **$66/month**. For a demo, the configuration defaults to one:
 
 ```hcl
 single_nat_gateway = true
 ```
 
-The trade-off: if the AZ containing the NAT Gateway fails, the app subnets in the other AZ lose outbound internet. They can still serve requests that only need the database and S3 (the S3 gateway endpoint is regional), but package installs, Secrets Manager calls, and CloudWatch log shipping may fail until the AZ recovers.
+The trade-off: if the NAT Gateway's AZ fails, the other app subnet loses outbound internet. The S3 gateway endpoint is regional, but package installs, Secrets Manager calls, and log shipping fail until NAT recovers.
 
 For production, set:
 
@@ -573,7 +573,7 @@ For production, set:
 single_nat_gateway = false
 ```
 
-The module then creates one NAT Gateway per AZ and a route table per AZ pointing at the local one. That is the correct availability posture. It is also the single biggest line item in the demo bill, which is why the default is cheap.
+Terraform then creates one NAT Gateway per AZ and a route table per AZ pointing at the local one. That is the correct availability posture. It is also the single biggest line item in the demo bill, which is why the default is cheap.
 
 ## The S3 gateway endpoint
 
@@ -676,7 +676,7 @@ The target group checks `/health` every 15 seconds, with a 5-second timeout, two
 
 ## User data: what happens at boot
 
-The full script is in `infra/modules/app/user_data.sh.tftpl`. The sequence:
+The full script is in `infra/user_data.sh.tftpl`. The sequence:
 
 1. Log everything to `/var/log/driveeasy-bootstrap.log` and the system journal.
 2. `dnf update`, install Python 3.12, pip, tar, gzip, jq, the CloudWatch agent, and the AWS CLI.
@@ -723,7 +723,7 @@ That is a blunt instrument. A booking API is more likely to be limited by databa
 
 The ASG spans both app subnets. When it scales, new instances land in either AZ. The ALB registers them automatically through the target group.
 
-`health_check_grace_period = 180` gives a new instance three minutes to boot, install dependencies, run migrations, and start uvicorn before the ALB starts counting failures. That is generous for a demo; a real image would bake dependencies into the AMI and boot in seconds.
+`health_check_grace_period = 600` gives a new instance ten minutes to boot, install dependencies, run migrations, and start uvicorn before the ALB starts counting failures. That is deliberately generous: `dnf update` and `pip install` are slow on a `t3.micro`. A real image would bake dependencies into the AMI and boot in seconds.
 
 ## Deploying a new release
 
@@ -778,7 +778,7 @@ Expected sequence:
 - The ASG launches a replacement, bootstraps it, and registers it.
 - `/health` returns 200 again.
 
-With `desired_capacity = 2`, the ALB keeps serving from the survivor and the user sees no error. That is the lesson: availability is a function of redundancy, not of how fast the replacement boots.
+With `app_desired_capacity = 2`, the ALB keeps serving from the survivor and the user sees no error. That is the lesson: availability is a function of redundancy, not of how fast the replacement boots.
 
 4. Check the bootstrap log on the replacement:
 
@@ -806,7 +806,7 @@ resource "aws_db_instance" "this" {
   port     = 5432
 
   db_subnet_group_name   = aws_db_subnet_group.this.name
-  vpc_security_group_ids = [var.security_group_id]
+  vpc_security_group_ids = [aws_security_group.db.id]
   publicly_accessible    = false
 
   allocated_storage     = 20
@@ -814,10 +814,10 @@ resource "aws_db_instance" "this" {
   storage_type          = "gp3"
   storage_encrypted     = true
 
-  multi_az                = var.multi_az
+  multi_az                = var.db_multi_az
   backup_retention_period = 7
-  deletion_protection     = false
-  skip_final_snapshot     = true
+  deletion_protection     = var.db_deletion_protection
+  skip_final_snapshot     = var.db_skip_final_snapshot
 }
 ```
 
@@ -830,7 +830,7 @@ resource "aws_db_instance" "this" {
 | `performance_insights_enabled` | `false` | `true` |
 | `monitoring_interval` | 0 | 60 seconds |
 
-Each is a variable or an obvious edit. The instance is in a DB subnet group spanning both data subnets. `publicly_accessible = false` means RDS gets a private DNS name and no public IP. The security group accepts 5432 only from the app security group.
+Most are variables; the rest are obvious edits. The instance is in a DB subnet group spanning both data subnets. `publicly_accessible = false` means RDS gets a private DNS name and no public IP. The security group accepts 5432 only from the app security group.
 
 ## Storage and encryption
 
@@ -868,7 +868,7 @@ DB_URL=$(printf '%s' "$DB_SECRET" | jq -r .url)
 
 Then writes `DATABASE_URL` into `/etc/driveeasy/api.env`, which is mode `0640` and owned by `root:driveeasy`. The application reads it through Pydantic settings. The password never appears in the launch template, the AMI, the repository, or the Terraform plan output (it is marked sensitive).
 
-> **The secret is still in Terraform state.** `random_password` and the secret version are stored in the state file. Treat the state bucket as sensitive: encrypt it, restrict access, and enable versioning. This is one reason the bootstrap module creates a dedicated state bucket with public access blocked.
+> **The secret is still in Terraform state.** `random_password` and the secret version are stored in the state file. Treat the state bucket as sensitive: encrypt it, restrict access, and enable versioning. This is one reason the bootstrap stack creates a dedicated state bucket with public access blocked.
 
 A separate secret holds the JWT signing key. It is generated by Terraform and fetched the same way. Rotating it invalidates existing tokens, which is the intended effect.
 
@@ -964,7 +964,7 @@ The application stores four kinds of objects:
 | Documents | Licences, insurance, contracts | Presigned POST/GET, owner and staff |
 | Artifacts | API release tarballs | EC2 instance role, deploy role |
 
-None of them allow public access. All four enable versioning, SSE-S3 encryption with a bucket key, and a policy that denies requests over plain HTTP. The artifacts bucket expires non-current versions after 30 days and aborts incomplete multipart uploads after 7 days.
+None of them allow public access. All four enable versioning, SSE-S3 encryption, and a policy that denies requests over plain HTTP. The artifacts bucket expires non-current versions after 30 days and aborts incomplete multipart uploads after 7 days.
 
 ## Why uploads bypass the API
 
@@ -1093,9 +1093,9 @@ The web ACL has four rules, evaluated in order:
 | 2 | AWSManagedRulesKnownBadInputsRuleSet | Block on match |
 | 3 | AWSManagedRulesAmazonIpReputationList | Block on match |
 
-The rate limit is deliberately low enough to trigger in a lab and high enough not to bother a human. A real API would tune it per route and per authenticated user, not just per IP. NAT and corporate proxies can put many users behind one IP, so a naive per-IP limit can block legitimate traffic.
+The rate limit is low enough to trigger in a lab and high enough not to bother a human. A real API would tune it per route and per authenticated user. NAT and corporate proxies can put many users behind one IP, so a naive per-IP limit can block legitimate traffic.
 
-WAF logs are not enabled by default. To debug a block, enable logging to a CloudWatch log group or an S3 bucket, then inspect `action`, `terminatingRuleId`, and the request headers. Without logs, a `403` from WAF looks like a `403` from the app.
+WAF logs are not enabled by default. To debug a block, log to CloudWatch or S3 and inspect `action`, `terminatingRuleId`, and the headers. Without logs, a WAF `403` looks like an app `403`.
 
 > **WAF is not a substitute for application authorization.** WAF blocks patterns and volume. It cannot know that booking `abc` belongs to customer `xyz`. The API still checks ownership on every request.
 
@@ -1205,11 +1205,11 @@ fields @timestamp, level, message, method, path, status_code, duration_ms
 | sort @timestamp asc
 ```
 
-The last query is the one you will use most. It turns a support ticket into a timeline.
+The last query turns a support ticket into a timeline.
 
 ## Cost model
 
-Prices move. Treat this as an order-of-magnitude estimate for `us-east-1`, not a quote.
+Prices move. This is an order-of-magnitude estimate, not a quote.
 
 | Service | Configuration | Approx. monthly |
 |---|---|---|
@@ -1226,28 +1226,27 @@ Prices move. Treat this as an order-of-magnitude estimate for `us-east-1`, not a
 | Route 53 | 1 hosted zone | $1 |
 | **Total** | | **about $90/month** |
 
-The two biggest line items are the NAT Gateway and the ALB. They are fixed costs: they charge by the hour whether anyone uses the app or not. That is why "deploy for an afternoon" is a reasonable learning strategy and "leave it running for a month" is a $90 habit.
+The NAT Gateway and ALB dominate, and both charge hourly whether the app is used or not. An afternoon lab is cheap; a forgotten month is not.
 
 | Change | Effect |
 |---|---|
 | `single_nat_gateway = false` | +$33/month |
 | `db_multi_az = true` | roughly doubles the RDS line |
 | `app_instance_type = "t3.small"` | +$8/month per instance |
-| `desired_capacity = 2` | +$8/month plus ALB LCU |
-| Flow logs enabled | +CloudWatch ingestion/storage |
+| `app_desired_capacity = 2` | +$8/month plus ALB LCU |
+| Flow logs (if you add them) | +CloudWatch ingestion/storage |
 | WAF logging enabled | +CloudWatch or S3 |
 | Data transfer out | grows with traffic; CloudFront helps |
 
-A new AWS account may cover some EC2, S3, and RDS usage for 12 months. It does not cover the NAT Gateway, the ALB, or WAF in any meaningful way. Check the current AWS Free Tier page before assuming a lab is free.
+A new AWS account may cover some EC2, S3, and RDS usage for 12 months. It does not meaningfully cover the NAT Gateway, ALB, or WAF. Check the Free Tier page before assuming a lab is free.
 
 ## Budget
 
-Terraform can create an AWS Budget:
+Terraform creates an AWS Budget by default:
 
 ```hcl
-enable_budget        = true
-monthly_budget_usd   = 100
-alert_email          = "you@example.com"
+monthly_budget_usd = 100
+alert_email        = "you@example.com"
 ```
 
 The budget sends two notifications:
@@ -1255,35 +1254,51 @@ The budget sends two notifications:
 - **Actual > 80%** of the monthly limit.
 - **Forecasted > 100%** of the monthly limit.
 
-Budgets are account-wide, not stack-scoped. In a fresh learning account, the demo is the only thing running, so the number is meaningful. In a shared account, set `enable_budget = false` and rely on the central budget.
+Budgets are account-wide, not stack-scoped. In a fresh learning account, the demo is the only thing running, so the number is meaningful. In a shared account, delete the `aws_budgets_budget.monthly` block and rely on the central budget.
 
 > **A budget is not a hard stop.** AWS Budgets notify; they do not stop resources by default. You can attach a budget action to stop or terminate resources, but that is a blunt instrument and can break other workloads. The reliable cost control is teardown.
 
 # Part 9 — Terraform, CI/CD, and the end of console clicking
 
-The infrastructure is ten modules wired together by one environment:
+The infrastructure is **one root module, split by concern**:
 
 ```text
 infra/
-  bootstrap/              S3 state bucket + DynamoDB lock table
-  modules/
-    network/              VPC, subnets, IGW, NAT, routes, endpoints, flow logs
-    security_groups/      alb, app, db groups and their rules
-    storage/              artifacts, media, documents buckets
-    data/                 RDS, subnet group, parameter group, secret
-    app/                  ALB, target group, launch template, ASG, IAM, logs
-    edge/                 web bucket, OAC, CloudFront
-    waf/                  web ACL, managed rules, rate limit, association
-    observability/        SNS, 7 alarms, dashboard, budget
-    ci/                   GitHub OIDC provider and deploy role
-    dns/                  ACM certificates, validation records, aliases
-  envs/
-    demo/                 wires the modules together
+  bootstrap/            state bucket + lock table, with its own local state
+  versions.tf           Terraform and provider pins
+  providers.tf          AWS connections and default tags
+  variables.tf          every input, grouped by concern
+  locals.tf             names, tags, ports, CORS origins
+  network.tf            VPC, subnets, IGW, NAT, routes, S3 endpoint
+  security_groups.tf    3 groups and 10 traffic rules
+  storage.tf            3 private buckets and their guardrails
+  database.tf           RDS PostgreSQL, subnet group, secret
+  compute.tf            IAM role, launch template, ASG, logs, scaling
+  load_balancer.tf      ALB, target group, HTTP/HTTPS listeners
+  cdn.tf                web bucket, OAC, CloudFront, placeholder
+  dns.tf                ACM certificates, validation records, aliases
+  waf.tf                web ACL, managed rules, rate limit, association
+  observability.tf      SNS, 7 alarms, dashboard, budget
+  github_oidc.tf        OIDC provider and deploy role
+  outputs.tf            URLs, bucket names, role ARN
+  user_data.sh.tftpl    the EC2 boot script
 ```
 
-Each module has `main.tf`, `variables.tf`, and `outputs.tf`. The environment passes values down; modules do not read each other's state. That keeps the dependency graph explicit and makes a module reusable in a second environment.
+A Terraform module is a reusable folder with its own inputs and outputs. This
+project deliberately uses one root, because **modules hide the dependency
+graph while you are still learning the graph.** With modules, answering "why
+does the ALB have this security group?" means following an input through two
+module boundaries. With one root, it is one line:
 
-The environment is the only place that knows the project name and environment name:
+```hcl
+security_groups = [aws_security_group.alb.id]
+```
+
+Modules are the right tool when you need a second environment, share a network
+with another team, or split a file that has outgrown review. They are the
+wrong tool before you can explain the graph.
+
+The root is the only place that knows the project and environment names:
 
 ```hcl
 locals {
@@ -1293,15 +1308,18 @@ locals {
     Environment = var.environment
     ManagedBy   = "Terraform"
     Owner       = var.owner
+    Repository  = var.github_repo
   }
 }
 ```
 
-Every resource name and tag derives from those locals. Change `environment` to `staging` and the whole stack gets a new prefix, a new state key, and a new set of buckets. That is the point of the module boundary.
+Every resource name and tag derives from `local.name`; `providers.tf` applies
+the tags through `default_tags`. Change `environment` and the prefix and
+bucket names follow; the backend key is a separate choice.
 
 ## Remote state
 
-Local state is fine for a solo experiment and dangerous for a team. Two applies can overwrite each other, and the state file contains the database password. The bootstrap module creates:
+Local state is fine for a solo experiment and dangerous for a team. Two applies can overwrite each other, and the state file contains the database password. The bootstrap stack creates:
 
 - An S3 bucket with versioning, encryption, public access blocked, and a policy that denies insecure transport.
 - A DynamoDB table with a `LockID` hash key for state locking.
@@ -1317,7 +1335,7 @@ terraform apply \
 Then:
 
 ```bash
-cd ../envs/demo
+cd ..                     # back to infra/
 cp backend.tf.example backend.tf
 # edit bucket and table
 terraform init -migrate-state
@@ -1332,15 +1350,15 @@ S3 alone does not prevent two `terraform apply` runs from racing. The lock table
 ## Plan, apply, destroy
 
 ```bash
-cd infra/envs/demo
+cd infra
 terraform init
-terraform fmt -check -recursive ../..
+terraform fmt -check -recursive .
 terraform validate
 terraform plan -out=tfplan
 terraform apply tfplan
 ```
 
-Read the plan before applying. The resource count is roughly **95–120**, depending on optional features. The first apply takes 15–25 minutes because RDS, CloudFront, and the ALB are slow to create. A plan that wants to replace RDS or CloudFront is a warning sign; read the reason before approving.
+Read the plan before applying. The resource count is roughly **100**, depending on optional features. The first apply takes 15–25 minutes because RDS, CloudFront, and the ALB are slow to create. A plan that wants to replace RDS or CloudFront is a warning sign; read the reason before approving.
 
 Useful outputs after apply:
 
@@ -1360,7 +1378,7 @@ terraform output github_deploy_role_arn
 Destroy is the reverse, with two caveats:
 
 1. The S3 buckets are versioned. Old versions and delete markers block deletion. Empty every version first; the teardown guide has the loop.
-2. RDS with `deletion_protection = true` or `skip_final_snapshot = false` will stop the destroy. Decide deliberately which protection you want.
+2. RDS with `db_deletion_protection = true` or `db_skip_final_snapshot = false` will stop the destroy. Decide deliberately which protection you want.
 
 ## CI: three jobs
 
@@ -1420,32 +1438,38 @@ No AWS access keys are stored in GitHub. The role's trust policy is pinned to `r
 
 ## Lab: a plan you can explain
 
-1. Set `domain_name = ""`, `github_repo = ""`, `enable_budget = false`.
+1. Set `domain_name = ""` and `github_repo = ""` so the optional DNS and CI
+   paths are skipped.
 2. Run `terraform plan -out=tfplan`.
-3. Count the resources by module:
+3. Count the planned resources by type:
 
 ```bash
 terraform show -json tfplan \
   | jq -r '.resource_changes[].address' \
-  | cut -d. -f1-2 | sort | uniq -c | sort -rn
+  | sed 's/\[.*//' | cut -d. -f1 | sort | uniq -c | sort -rn
 ```
 
 4. Pick three resources and explain why each exists:
-   - `module.network.aws_nat_gateway.this[0]` — egress for private subnets.
-   - `module.data.aws_db_instance.this` — the booking database.
-   - `module.edge.aws_cloudfront_origin_access_control.web` — lets CloudFront read a private bucket.
+   - `aws_nat_gateway.this[0]` — egress for private subnets.
+   - `aws_db_instance.this` — the booking database.
+   - `aws_cloudfront_origin_access_control.web` — lets CloudFront read a private bucket.
 5. Change `single_nat_gateway` to `false` and run `terraform plan` again. You should see one new NAT Gateway, one new EIP, and one new route table. That is the cost/availability trade-off made visible.
+
+A stronger exercise: pick any address from the plan and write the chain of
+references that produced it. If you can do that for `aws_db_instance.this`,
+you understand the network, security groups, and secrets well enough to
+operate the stack. The full file map is in `infra/README.md`.
 
 # Part 10 — Deployment day, failure labs, and teardown
 
-This is the sequence for a first deployment. It assumes an AWS account, a terminal, Terraform 1.9+, and optionally a domain.
+This is the sequence for a first deployment. It assumes an AWS account, a terminal, Terraform 1.9+, and a domain for the full browser experience.
 
 ## Before you start
 
 - **Use a dedicated account or a sandbox.** The stack creates IAM roles, a VPC, RDS, CloudFront, and WAF.
 - **Set a budget.** Even a demo can cost $90/month if forgotten.
 - **Pick a Region.** `us-east-1` is used in the examples. CloudFront certificates always live in `us-east-1`, even if the workload runs elsewhere.
-- **Decide on a domain.** Without one, the API is HTTP-only and the SPA uses the CloudFront hostname. With one, you get ACM, Route 53, and HTTPS.
+- **Decide on a domain.** Without one, the API is HTTP-only and the HTTPS SPA is blocked by mixed-content rules. Use a domain for the full UI; use `curl` for API-only smoke tests.
 
 ## Step 1: Bootstrap state
 
@@ -1457,12 +1481,12 @@ terraform apply \
   -var lock_table_name=driveeasy-terraform-locks
 ```
 
-Copy the output bucket and table names into `infra/envs/demo/backend.tf`.
+Copy the output bucket and table names into `infra/backend.tf`.
 
 ## Step 2: Configure the environment
 
 ```bash
-cd ../envs/demo
+cd ..                      # back to infra/
 cp terraform.tfvars.example terraform.tfvars
 ```
 
@@ -1481,13 +1505,13 @@ Leave `single_nat_gateway = true`, `db_multi_az = false`, and `app_desired_capac
 
 ```bash
 terraform init -migrate-state
-terraform fmt -check -recursive ../..
+terraform fmt -check -recursive .
 terraform validate
 terraform plan -out=tfplan
 terraform apply tfplan
 ```
 
-Expected: roughly 95–120 resources, 15–25 minutes. The RDS instance, CloudFront distribution, and ALB are the slow ones.
+Expected: roughly 100 resources, 15–25 minutes. The RDS instance, CloudFront distribution, and ALB are the slow ones. The ASG deliberately does not wait for healthy targets on this first apply: the release tarball does not exist yet.
 
 If the apply fails:
 
@@ -1496,7 +1520,7 @@ If the apply fails:
 - **ACM validation stuck** — check the Route 53 records and the hosted zone ID.
 - **RDS subnet group error** — you need two data subnets in two AZs.
 
-Read the error before changing the Terraform. Most first-apply failures are credentials, naming, or a missing prerequisite, not a module bug.
+Read the error before changing the Terraform. Most first-apply failures are credentials, naming, or a missing prerequisite, not a logic bug in the configuration.
 
 ## Step 4: Publish the first release
 
@@ -1506,11 +1530,11 @@ The launch template expects an API tarball in S3 and the SPA in the web bucket.
 export ARTIFACTS_BUCKET=$(terraform output -raw artifacts_bucket_name)
 export ASG_NAME=$(terraform output -raw autoscaling_group_name)
 export WEB_BUCKET=$(terraform output -raw web_bucket_name)
-export DISTRIBUTION_ID=<cloudfront-distribution-id>
+export DISTRIBUTION_ID=$(terraform output -raw cloudfront_distribution_id)
 export API_BASE_URL=$(terraform output -raw api_url)
 
-./deploy/deploy_api.sh
-./deploy/deploy_web.sh
+../deploy/deploy_api.sh
+../deploy/deploy_web.sh
 ```
 
 `deploy_api.sh` builds the release, uploads it, and starts an instance refresh. `deploy_web.sh` builds the SPA, syncs hashed assets with a one-year cache, uploads `index.html` with `no-cache`, and invalidates CloudFront.
@@ -1563,18 +1587,16 @@ The ten labs are in chapter 12. The short version:
 | Controlled 500 | Block the DB port on one instance | `500` with a request ID |
 | Backup restore | Restore a snapshot | History intact |
 
-Run them in that order. The first four are application and database properties; the next four are infrastructure; the last two are operations.
+The first four are application/database properties, the next four infrastructure, the last two operations.
 
 ## Step 8: Teardown
 
-The demo is designed to be destroyed. Before `terraform destroy`:
+Before `terraform destroy`:
 
 1. **Snapshot the database** if you need the data.
 2. **Empty the versioned buckets.** `aws s3 rm --recursive` is not enough; it leaves non-current versions and delete markers.
 
 ```bash
-cd infra/envs/demo
-
 for bucket in \
   "$(terraform output -raw web_bucket_name)" \
   "$(terraform output -raw media_bucket_name)" \
@@ -1598,7 +1620,7 @@ terraform destroy
 4. Destroy the bootstrap stack only if you are done with the project:
 
 ```bash
-cd ../../bootstrap
+cd bootstrap
 terraform destroy
 ```
 
@@ -1614,14 +1636,14 @@ If you remember one thing from this article, make it this:
 
 > Put the invariant where the data lives. Then build the cloud around it.
 
-The repository, the twelve chapters, the ten diagrams, the labs, and the teardown guide are all there for you to break, fix, and understand. Start locally. Deploy once. Run the failure labs. Destroy it. Then do it again with a change you disagree with, and see what the system tells you.
+The repository, chapters, diagrams, labs, and teardown guide are there to break and understand. Start locally. Deploy once. Run the failure labs. Destroy it. Then do it again with a change you disagree with, and see what the system tells you.
 
 ---
 
 ## Resources
 
-- **Repository:** the full app, infrastructure, tests, and docs.
-- **Docs:** twelve chapters, ten diagrams, API reference, costs, troubleshooting, teardown.
+- **Repository:** app, infrastructure, tests, and docs.
+- **Docs:** twelve chapters, ten diagrams, API reference, costs, troubleshooting, and teardown.
 - **Article source:** `article/aws-from-zero-to-production.md`.
 - **Screenshots:** `docs/assets/screenshots/`.
 

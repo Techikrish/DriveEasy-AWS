@@ -1,0 +1,71 @@
+# Copy this file to terraform.tfvars and edit it.
+# terraform.tfvars is git-ignored. Never commit account IDs or secrets.
+
+# ---------------------------------------------------------------------------
+# Naming and Region
+# ---------------------------------------------------------------------------
+aws_region  = "us-east-1"
+project     = "driveeasy"
+environment = "demo"
+owner       = "your-name"
+
+# ---------------------------------------------------------------------------
+# Network
+# ---------------------------------------------------------------------------
+vpc_cidr                = "10.20.0.0/16"
+availability_zone_count = 2
+
+# true  = one NAT Gateway, about $33/month, an AZ failure breaks egress
+# false = one per AZ, about $66/month for two, survives an AZ failure
+single_nat_gateway = true
+
+# ---------------------------------------------------------------------------
+# API instances
+# ---------------------------------------------------------------------------
+app_instance_type    = "t3.micro"
+app_desired_capacity = 1
+app_max_size         = 3
+
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+db_instance_class      = "db.t4g.micro"
+db_engine_version      = "16"
+db_multi_az            = false
+db_deletion_protection = false
+db_skip_final_snapshot = true
+
+# ---------------------------------------------------------------------------
+# Release
+# ---------------------------------------------------------------------------
+# Use a git SHA here for a pinned, auditable deploy. `latest` is convenient
+# for the first release and for the deploy script.
+artifact_version = "latest"
+
+# ---------------------------------------------------------------------------
+# Alerts and budget
+# ---------------------------------------------------------------------------
+# Set a real address, then confirm the SNS subscription email AWS sends.
+alert_email        = "you@example.com"
+monthly_budget_usd = 100
+waf_rate_limit     = 2000
+
+# ---------------------------------------------------------------------------
+# Optional custom domain and HTTPS
+# ---------------------------------------------------------------------------
+# Leave both empty to use the CloudFront and ALB hostnames.
+# Set domain_name to an apex domain you own in Route 53, for example
+# "example.com". Terraform creates app.example.com and api.example.com.
+domain_name    = ""
+hosted_zone_id = ""
+
+# ---------------------------------------------------------------------------
+# Optional GitHub Actions OIDC role
+# ---------------------------------------------------------------------------
+# Set to "owner/repo" to create a deploy role. Leave empty to skip.
+github_repo          = ""
+create_oidc_provider = true
+
+# Optional: let the CI role read and write Terraform state.
+terraform_state_bucket = ""
+terraform_lock_table   = ""

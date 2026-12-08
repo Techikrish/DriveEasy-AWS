@@ -14,9 +14,9 @@
 | Documents | `driveeasy-demo-documents-<account>` | No | Licences, insurance, contracts | Presigned POST/GET, owner and staff |
 | Artifacts | `driveeasy-demo-artifacts-<account>` | No | API release tarballs | EC2 instance role, deploy role |
 
-None of them allow public access. All four enable versioning, SSE-S3 encryption with a bucket key, and a policy that denies requests over plain HTTP. The artifacts bucket expires non-current versions after 30 days and aborts incomplete multipart uploads after 7 days.
+None of them allow public access. All four enable versioning, SSE-S3 encryption, and a policy that denies requests over plain HTTP. The artifacts bucket expires non-current versions after 30 days and aborts incomplete multipart uploads after 7 days.
 
-The web bucket is different: CloudFront reads it through Origin Access Control. The bucket policy grants `s3:GetObject` to the CloudFront service principal only when the request comes from this distribution's ARN. There is no `"Principal": "*"` anywhere.
+The web bucket is different: CloudFront reads it through Origin Access Control. The bucket policy grants `s3:GetObject` to the CloudFront service principal only when the request comes from this distribution's ARN. A `"Principal": "*"` appears only in the `DenyInsecureTransport` statement; no statement grants public read.
 
 ---
 
@@ -187,7 +187,10 @@ This is the standard SPA pattern. The trade-off: a genuinely missing asset also 
 The media and documents buckets allow the app origin, `GET`, `HEAD`, `PUT`, `POST`, and the `ETag` response header. The origin list comes from Terraform:
 
 ```hcl
-cors_origins = concat(["https://${module.edge.distribution_domain_name}"], local.app_aliases)
+cors_origins = concat(
+  ["https://${aws_cloudfront_distribution.web.domain_name}"],
+  local.dns_enabled ? ["https://${local.app_fqdn}"] : [],
+)
 ```
 
 If you add a custom domain, it must be in this list or the browser blocks the upload after the preflight. That is a common deployment-day failure: the API presign works, `curl` works, but the browser shows a CORS error because the new origin was not added.

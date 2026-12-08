@@ -56,7 +56,7 @@ In this stack, the data subnets share the private route tables with the app subn
 
 ## The NAT Gateway decision
 
-A NAT Gateway costs roughly **$0.045 per hour** plus data processing. One gateway is about **$33/month**; two are about **$66/month**. For a demo, the module defaults to one:
+A NAT Gateway costs roughly **$0.045 per hour** plus data processing. One gateway is about **$33/month**; two are about **$66/month**. For a demo, Terraform defaults to one:
 
 ```hcl
 single_nat_gateway = true
@@ -70,7 +70,7 @@ For production, set:
 single_nat_gateway = false
 ```
 
-The module then creates one NAT Gateway per AZ and a route table per AZ pointing at the local one. That is the correct availability posture. It is also the single biggest line item in the demo bill, which is why the default is cheap.
+Terraform then creates one NAT Gateway per AZ and a route table per AZ pointing at the local one. That is the correct availability posture. It is also the single biggest line item in the demo bill, which is why the default is cheap.
 
 ---
 
@@ -126,15 +126,21 @@ A subnet is public if its route table has a route to an Internet Gateway **and**
 
 ---
 
-## Flow logs
+## Flow logs (optional exercise)
 
-Set `enable_flow_logs = true` to capture VPC flow logs to CloudWatch. They are useful for:
+VPC flow logs record connection metadata: source, destination, port, and whether the security group allowed the traffic. They are useful for:
 
 - Proving that the database receives no traffic from the internet.
 - Debugging a security group change.
 - Seeing which NAT Gateway handled a connection.
 
-Flow logs are not free. For a short lab, enable them, capture a few queries, then disable them. The Terraform module creates the log group, IAM role, and `aws_flow_log` resource conditionally.
+They are **not included** in the main configuration, because they add a CloudWatch log group, an IAM role, and ingestion cost. Adding them is a good exercise once you are comfortable with the core stack:
+
+1. Create a log group and an IAM role that `vpc-flow-logs.amazonaws.com` can assume.
+2. Add an `aws_flow_log` resource for the VPC.
+3. Set a short retention period, capture a few queries, then remove it.
+
+If you add flow logs, read them in CloudWatch Logs Insights. The `action` field tells you whether the security group accepted or rejected the traffic.
 
 ---
 

@@ -1,7 +1,7 @@
 # Costs
 
 !!! warning "Estimates, not a quote"
-    AWS prices change by Region and over time. The numbers below are order-of-magnitude estimates for `us-east-1`, calculated from the resource shapes in `infra/envs/demo`. Check the current AWS pricing pages before you rely on them. The goal is to show which decisions dominate the bill, not to predict it to the cent.
+    AWS prices change by Region and over time. The numbers below are order-of-magnitude estimates for `us-east-1`, calculated from the resource shapes in `infra`. Check the current AWS pricing pages before you rely on them. The goal is to show which decisions dominate the bill, not to predict it to the cent.
 
 ---
 
@@ -96,7 +96,7 @@ Two instances remove the single-instance gap during a rolling deploy or an insta
 | WAF logging | ingestion + storage, similar |
 | CloudWatch Logs retention | storage; set a finite retention |
 
-Both are opt-in variables because they are diagnostic, not required for the app to run.
+Both are deliberately left out of the core configuration because they are diagnostic, not required for the app to run.
 
 ### Larger instances
 
@@ -133,10 +133,10 @@ The local stack exists so that most learning costs nothing. Use it for chapters 
 | One NAT by default | `single_nat_gateway = true` | Saves ~$33/month |
 | Single-AZ RDS by default | `db_multi_az = false` | Saves ~$14/month |
 | One API instance by default | `app_desired_capacity = 1` | Saves ~$8/month |
-| S3 gateway endpoint | network module | Keeps S3 traffic off NAT processing |
-| Artifacts lifecycle | storage module | Expires old releases |
-| Log retention | app module | Bounds CloudWatch storage |
-| Budget | observability module | Alerts at 80% actual / 100% forecast |
+| S3 gateway endpoint | `network.tf` | Keeps S3 traffic off NAT processing |
+| Artifacts lifecycle | `storage.tf` | Expires old releases |
+| Log retention | `compute.tf` | Bounds CloudWatch storage |
+| Budget | `observability.tf` | Alerts at 80% actual / 100% forecast |
 | Teardown guide | `docs/reference/teardown.md` | Removes everything |
 
 !!! warning "A budget does not stop spending"
@@ -163,7 +163,7 @@ The [AWS Pricing Calculator](https://calculator.aws/) is the authoritative tool.
 - **Use the local stack for application work.** The database guarantee does not need AWS.
 - **Deploy with one NAT and one instance.** Add redundancy only for the labs that need it.
 - **Skip the custom domain for the first deploy.** CloudFront and ALB DNS names are free; Route 53 and ACM validation add time, not much money.
-- **Disable flow logs and WAF logging** unless you are debugging them.
+- **Leave flow logs and WAF logging off** unless you are debugging them.
 - **Use S3 lifecycle rules** for artifacts and old logs.
 - **Delete manual snapshots and restored instances** created outside Terraform.
 - **Check for orphaned resources** after `terraform destroy`: NAT Gateways, EIPs, RDS snapshots, CloudWatch log groups.

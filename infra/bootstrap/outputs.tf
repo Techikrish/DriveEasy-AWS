@@ -1,3 +1,7 @@
+# Copy these values into infra/backend.tf (the file created from
+# backend.tf.example). They are not secrets on their own, but they identify
+# your account, which is why backend.tf stays out of git.
+
 output "state_bucket_name" {
   description = "S3 bucket for Terraform state."
   value       = aws_s3_bucket.state.id
@@ -14,7 +18,7 @@ output "lock_table_name" {
 }
 
 output "backend_config" {
-  description = "Values to put in infra/envs/demo/backend.tf."
+  description = "Values to put in infra/backend.tf."
   value = {
     bucket         = aws_s3_bucket.state.id
     key            = "driveeasy/demo/terraform.tfstate"

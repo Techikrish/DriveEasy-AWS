@@ -110,7 +110,7 @@ The presigned POST fields must be sent **before** the file part in the multipart
 | State lock stuck | A previous apply crashed | Inspect the DynamoDB lock item; remove only if no apply is running |
 | `Error creating RDS: DBSubnetGroupDoesNotCoverEnoughAZs` | Fewer than two AZs | `availability_zone_count = 2` |
 | `Error creating ALB: at least two subnets` | Same | Use two public subnets |
-| CloudFront certificate error | Certificate not in `us-east-1` | The `dns` module uses the `us_east_1` provider alias |
+| CloudFront certificate error | Certificate not in `us-east-1` | `infra/dns.tf` uses the `us_east_1` provider alias |
 | ACM validation stuck | Route 53 record not created or wrong zone | Check the validation records and the hosted zone ID |
 | `terraform destroy` fails on a bucket | Versioned objects or delete markers | Empty all versions first (see teardown) |
 | Destroy fails on RDS | Deletion protection or final snapshot | Set `db_deletion_protection = false`, `db_skip_final_snapshot = true` for the demo |

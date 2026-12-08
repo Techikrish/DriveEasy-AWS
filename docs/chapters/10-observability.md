@@ -54,9 +54,9 @@ The error handler logs the exception with a stack trace, but the response only c
 
 The launch template installs the CloudWatch agent and writes a config that tails `/var/log/driveeasy/api.log` into the log group `/driveeasy/demo/api`. The agent uses the instance role, so there is no separate credential.
 
-The log group has a retention period set by Terraform. If you leave it at "never expire", a busy demo can accumulate logs forever and quietly cost money. The module sets a finite retention; check `infra/modules/app/main.tf` for the current value and change it if your learning window is longer.
+The log group has a retention period set by Terraform. If you leave it at "never expire", a busy demo can accumulate logs forever and quietly cost money. The Terraform configuration sets a finite retention in `infra/compute.tf`; change it if your learning window is longer.
 
-The bootstrap log is at `/var/log/driveeasy-bootstrap.log` and is also shipped. It is the first place to look when an instance is unhealthy: it shows the S3 download, the secret fetch, the pip install, the migration, and the systemd start.
+The bootstrap log is at `/var/log/driveeasy-bootstrap.log`. Only `api.log` is shipped to CloudWatch; read the bootstrap log over SSM. It is the first place to look when an instance is unhealthy: it shows the S3 download, the secret fetch, the pip install, the migration, and the systemd start.
 
 ---
 
@@ -191,8 +191,8 @@ The two biggest line items are the NAT Gateway and the ALB. They are fixed costs
 | `single_nat_gateway = false` | +$33/month |
 | `db_multi_az = true` | roughly doubles the RDS line |
 | `app_instance_type = "t3.small"` | +$8/month per instance |
-| `desired_capacity = 2` | +$8/month plus ALB LCU |
-| Flow logs enabled | +CloudWatch ingestion/storage |
+| `app_desired_capacity = 2` | +$8/month plus ALB LCU |
+| Flow logs (if you add them) | +CloudWatch ingestion/storage |
 | WAF logging enabled | +CloudWatch or S3 |
 | Data transfer out | grows with traffic; CloudFront helps |
 | Backups beyond the free retention | +storage |
@@ -205,12 +205,11 @@ A new AWS account may cover some EC2, S3, and RDS usage for 12 months. It does *
 
 ## Budget
 
-Terraform can create an AWS Budget:
+Terraform creates an AWS Budget by default:
 
 ```hcl
-enable_budget        = true
-monthly_budget_usd   = 100
-alert_email          = "you@example.com"
+monthly_budget_usd = 100
+alert_email        = "you@example.com"
 ```
 
 The budget sends two notifications:
@@ -218,7 +217,7 @@ The budget sends two notifications:
 - **Actual > 80%** of the monthly limit.
 - **Forecasted > 100%** of the monthly limit.
 
-Budgets are account-wide, not stack-scoped. In a fresh learning account, the demo is the only thing running, so the number is meaningful. In a shared account, set `enable_budget = false` and rely on the central budget.
+Budgets are account-wide, not stack-scoped. In a fresh learning account, the demo is the only thing running, so the number is meaningful. In a shared account, delete the `aws_budgets_budget.monthly` block in `infra/observability.tf` and rely on the central budget.
 
 !!! warning "A budget is not a hard stop"
     AWS Budgets notify; they do not stop resources by default. You can attach a budget action to stop or terminate resources, but that is a blunt instrument and can break other workloads. The reliable cost control is teardown.
@@ -236,7 +235,7 @@ done
 ```
 
 2. In Logs Insights, run the "recent 5xx" query. It should return nothing.
-3. Break something on purpose: stop the API service on one instance via SSM (`sudo systemctl stop driveeasy`). The ALB marks it unhealthy; the `unhealthy-hosts` alarm fires after two minutes.
+3. Break something on purpose: stop the API service on one instance via SSM (`sudo systemctl stop driveeasy-api`). The ALB marks it unhealthy; the `unhealthy-hosts` alarm fires after two minutes.
 4. Find the failed health checks in the ALB metrics and the absence of request logs from that instance.
 5. Restart the service. The alarm returns to OK.
 
@@ -274,7 +273,7 @@ The lesson: metrics tell you *that* something is wrong, logs tell you *why*, and
     A custom metric or a log-based metric for expired holds processed. If the count stays at zero while pending holds exist, the worker is stuck. The database is the source of truth; the alarm should compare pending-and-expired rows to sweep activity.
 
 ??? question "Why not enable flow logs and WAF logging by default?"
-    They are useful but add ingestion and storage cost, and they generate a lot of data for a small demo. They are opt-in variables so the default bill stays predictable.
+    They are useful but add ingestion and storage cost, and they generate a lot of data for a small demo. They are left out of the core configuration so the default bill stays predictable; add them as an exercise when you need them.
 
 ---
 

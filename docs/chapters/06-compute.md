@@ -80,13 +80,13 @@ metadata_options {
 
 IMDSv2 is required. The hop limit of 2 allows containers or proxies on the instance to reach metadata if you add them later; the default of 1 is often too strict for sidecars. The instance profile supplies AWS credentials, so no keys are on disk.
 
-The root volume is 20 GB gp3, encrypted, deleted on termination. The AMI is the latest Amazon Linux 2023 x86_64 unless `app_ami_id` overrides it. Pinning an AMI ID makes deployments reproducible; using `most_recent` makes them current. The demo defaults to current so a fresh account does not fail on a stale AMI.
+The root volume is 20 GB gp3, encrypted, deleted on termination. The AMI is the latest Amazon Linux 2023 x86_64. Pinning an AMI ID makes deployments reproducible; using `most_recent` makes them current. The demo chooses current so a fresh account does not fail on a stale AMI.
 
 ---
 
 ## User data: what happens at boot
 
-The full script is in `infra/modules/app/user_data.sh.tftpl`. The sequence:
+The full script is in `infra/user_data.sh.tftpl`. The sequence:
 
 1. Log everything to `/var/log/driveeasy-bootstrap.log` and the system journal.
 2. `dnf update`, install Python 3.12, pip, tar, gzip, jq, the CloudWatch agent, and the AWS CLI.
@@ -143,7 +143,9 @@ That is a blunt instrument. A booking API is more likely to be limited by databa
 
 The ASG spans both app subnets. When it scales, new instances land in either AZ. The ALB registers them automatically through the target group.
 
-`health_check_grace_period = 180` gives a new instance three minutes to boot, install dependencies, run migrations, and start uvicorn before the ALB starts counting failures. That is generous for a demo; a real image would bake dependencies into the AMI and boot in seconds.
+`health_check_grace_period = 600` gives a new instance ten minutes to boot, install dependencies, run migrations, and start uvicorn before the ALB starts counting failures. That is deliberately generous: `dnf update` and `pip install` are slow on a `t3.micro`. A real image would bake dependencies into the AMI and boot in seconds.
+
+The ASG sets `wait_for_capacity_timeout = "0"`, so Terraform does not fail while the group waits for instances that cannot pass `/health` until the release tarball exists. Upload the release, then start an instance refresh; later applies can restore a finite wait if you want them to block on health.
 
 ---
 
@@ -204,7 +206,7 @@ Expected sequence:
 - The ASG launches a replacement, bootstraps it, and registers it.
 - `/health` returns 200 again.
 
-With `desired_capacity = 2`, the ALB keeps serving from the survivor and the user sees no error. That is the lesson: availability is a function of redundancy, not of how fast the replacement boots.
+With `app_desired_capacity = 2`, the ALB keeps serving from the survivor and the user sees no error. That is the lesson: availability is a function of redundancy, not of how fast the replacement boots.
 
 4. Check the bootstrap log on the replacement:
 
