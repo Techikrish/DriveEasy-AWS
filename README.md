@@ -27,6 +27,16 @@ The centrepiece is a database guarantee: **the same car cannot be double-booked,
 
 The full curriculum lives in [`docs/`](docs/index.md), and the long-form article lives in [`article/aws-from-zero-to-production.md`](article/aws-from-zero-to-production.md).
 
+### Documentation site
+
+The curriculum is also built as a static site with MkDocs Material. The
+`Docs` workflow (`.github/workflows/pages.yml`) deploys it to GitHub Pages on
+every push to `main` that changes the docs. It passes the Pages base URL into
+the build, so canonical links and the sitemap match the public site. Before the
+first run, set **Settings → Pages → Build and deployment → Source** to
+**GitHub Actions**. After the workflow succeeds, open the URL shown on the
+`github-pages` environment.
+
 ---
 
 ## The core guarantee

@@ -3,6 +3,10 @@ site_description: A production-style car rental platform that teaches AWS end to
 site_author: DriveEasy
 copyright: MIT licensed. Built for learning.
 
+# The Pages workflow sets SITE_URL to the deployed base URL. The fallback keeps
+# local builds working without pointing their canonical URLs at production.
+site_url: !ENV [SITE_URL, "http://127.0.0.1:8000/"]
+
 theme:
   name: material
   language: en
