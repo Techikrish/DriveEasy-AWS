@@ -97,10 +97,13 @@ jobs:
 
       - name: Install API
         run: |
-          pip install -e ".[dev]"
-          python scripts/ensure_buckets.py
-          alembic upgrade head
-          python scripts/seed.py
+          # The Playwright webServer starts .venv/bin/uvicorn, so the browser
+          # job must use the same virtualenv layout as local development.
+          python -m venv .venv
+          .venv/bin/pip install -e ".[dev]"
+          .venv/bin/python scripts/ensure_buckets.py
+          .venv/bin/alembic upgrade head
+          .venv/bin/python scripts/seed.py
 
       - name: Install web
         working-directory: web
