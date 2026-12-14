@@ -25,7 +25,7 @@ The centrepiece is a database guarantee: **the same car cannot be double-booked,
 | Failure | Concurrency, expired holds, instance loss, database failover, WAF bursts, restore drills |
 | Cost | A realistic monthly estimate and a teardown checklist |
 
-The full curriculum lives in [`docs/`](docs/index.md), and the long-form article lives in [`article/aws-from-zero-to-production.md`](article/aws-from-zero-to-production.md).
+The full curriculum, including the long-form article, lives in [`docs/`](docs/index.md). The article is published as part of the docs site rather than as a separate source file.
 
 ### Documentation site
 
@@ -164,8 +164,7 @@ infra/
   user_data.sh.tftpl  the EC2 boot script
   README.md           read this first if Terraform is new
 deploy/               release build, API rollout, SPA publish
-docs/                 MkDocs curriculum and screenshots
-article/              the long-form Medium article
+docs/                 MkDocs curriculum, article, and screenshots
 .github/workflows/    CI, Terraform, deploy
 docker-compose.yml    Postgres + S3-compatible storage for local work
 Makefile              local developer commands
@@ -527,7 +526,7 @@ This is a teaching project, not a certified payment platform. Before using it fo
 ## Documentation and article
 
 - **Docs site:** [`docs/index.md`](docs/index.md) — twelve chapters, ten diagrams, labs, quizzes, and troubleshooting.
-- **Article:** [`article/aws-from-zero-to-production.md`](article/aws-from-zero-to-production.md) — one long read that walks from the first `terraform init` to a production-shaped deployment.
+- **Article:** [`docs/article.md`](docs/article.md) — one long read that walks from the first `terraform init` to a production-shaped deployment.
 - **Deploy notes:** [`deploy/README.md`](deploy/README.md)
 
 Build the docs locally:

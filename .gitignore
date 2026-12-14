@@ -15,6 +15,14 @@ htmlcov/
 *.pem
 *.key
 
+# Local-only runtime artifacts
+.venv-docs/
+*.log
+.cache/
+
+# Private long-form draft. The published copy is docs/article.md.
+/article/
+
 # Node / frontend (Checkpoint B)
 node_modules/
 dist/

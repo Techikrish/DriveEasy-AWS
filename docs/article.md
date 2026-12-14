@@ -1644,7 +1644,6 @@ The repository, chapters, diagrams, labs, and teardown guide are there to break 
 
 - **Repository:** app, infrastructure, tests, and docs.
 - **Docs:** twelve chapters, ten diagrams, API reference, costs, troubleshooting, and teardown.
-- **Article source:** `article/aws-from-zero-to-production.md`.
 - **Screenshots:** `docs/assets/screenshots/`.
 
 ## Tags
